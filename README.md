@@ -1,8 +1,8 @@
-# Kính Sớ 2.1.0
+# Kính Sớ 2.2.0
 
 Trong **Dữ liệu → Cài đặt và ngoại tuyến**, kiểm tra trạng thái ứng dụng, cài lên thiết bị và tải gói in trước khi mất mạng. Hãy mở ứng dụng đã cài khi còn mạng để chuẩn bị các gói. Sao lưu riêng dữ liệu cá nhân và nhóm.
 
-Nhập từ ảnh chạy trên thiết bị. Với chữ viết tay, chọn từng dòng rồi soát kết quả. Nhập giọng nói phụ thuộc trình duyệt, hỗ trợ lệnh “xuống dòng”, “hộ tiếp theo” và “dấu phẩy”.
+Nhập từ ảnh chạy trên thiết bị. Với chữ viết tay, chọn riêng một dòng hoặc tối đa 10 dòng tách rõ và soát từng kết quả với ảnh. Nhập giọng nói phụ thuộc trình duyệt, hỗ trợ lệnh “xuống dòng”, “hộ tiếp theo” và “dấu phẩy”.
 
 Chọn ngày dương để đổi sang âm lịch Việt Nam. Hãy kiểm tra tháng nhuận vì sổ Excel gốc không có trường riêng cho tháng nhuận.
 

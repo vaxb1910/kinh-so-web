@@ -382,3 +382,10 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
 .ksTeam details summary{cursor:pointer;color:#075d49}
 .ksTeam details[open] summary{margin-bottom:10px}
 @media(max-width:720px){.ksPair{grid-template-columns:1fr}.ksLine{gap:7px}.ksLine h3{flex-basis:100%}}
+
+#ocrCompare>div{display:grid;gap:8px;min-width:0}
+#ocrCompare canvas{display:block;max-width:100%;height:auto;background:white}
+#ocrCompare .btn{white-space:normal;justify-content:start;text-align:left;overflow-wrap:anywhere}
+#ocrCompare [aria-pressed=true]{background:var(--mint);border-color:var(--accent)}
+#ocrCompare .ksWarn{color:#84380a}
+#ocrCompare:not(:empty){margin:8px 0 16px;max-height:42vh}

@@ -2329,13 +2329,57 @@ function guess(name,role){
  if(/ văn | (hồ|minh|hiếu|hùng|dũng|nam|hải|khánh|tuấn|hòa|sơn|đức|dương|kiên|quang|tùng|an|bình|phúc|long)$/i.test(name))return 'Nam'
  return ''
 }
-function numbers(s){
- const digit={'không':0,'một':1,'mốt':1,'hai':2,'ba':3,'bốn':4,'tư':4,'năm':5,'lăm':5,'sáu':6,'bảy':7,'tám':8,'chín':9}
- let a=s.replace(/(?:hai (?:nghìn|ngàn)(?: không trăm)?|(?:một )?(?:nghìn|ngàn) chín trăm) (?:(\p{L}+)\s+mươi|mười|linh|lẻ)(?:\s+(\p{L}+))?/giu,(v,x,y)=>{let n=x?digit[x.toLowerCase()]:(/mười/i.test(v)?1:0),u=y?digit[y.toLowerCase()]:0;return n==null?v:(/^hai/i.test(v)?2000:1900)+n*10+(u||0)+(y&&u==null?' '+y:'')})
- return a.replace(/(?:[12]|một|hai)\s*(?:9|0|không|chín)(?:\s*(?:\d|không|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín)){2}(?!\d)/giu,m=>{const r=m.toLowerCase().replace(/\p{L}+/gu,a=>digit[a]??a).replace(/\s/g,'');return /^\d{4}$/.test(r)?r:m})
+const digitsVN={'không':0,'linh':0,'lẻ':0,'một':1,'mốt':1,'hai':2,'ba':3,'bốn':4,'tư':4,'năm':5,'lăm':5,'sáu':6,'bảy':7,'bẩy':7,'tám':8,'chín':9}
+function smallNumber(v){
+ const a=clean(v).toLowerCase().split(' ')
+ if(!v)return 0
+ if(/^\d{1,2}$/.test(v))return Number(v)
+ let n=0
+ if(a[0]==='mười'){n=10;a.shift()}
+ else if(a[1]==='mươi'){n=digitsVN[a[0]]*10;a.splice(0,2)}
+ else if(['linh','lẻ'].includes(a[0]))a.shift()
+ if(a.length>1)return NaN
+ return n+(a.length?(digitsVN[a[0]]??Number(a[0])):0)
 }
+function numbers(s){
+ const one=Object.keys(digitsVN).join('|')
+ const unit='(?:'+one+'|[0-9])'
+ const tens='(?:(?:'+unit+' +mươi|mười)(?: +'+unit+')?|(?:linh|lẻ) +'+unit+'|[0-9]{1,2})'
+ const full=new RegExp('(?<![\\p{L}\\d])((?:một +)?(?:nghìn|ngàn) +chín +trăm|hai +(?:nghìn|ngàn)(?: +không +trăm)?)(?: +('+tens+'))?(?![\\p{L}\\d])','giu')
+ const serial=new RegExp('(?<![\\p{L}\\d])(1|2|một|hai) *(9|0|chín|không) *('+unit+') *('+unit+')(?![\\p{L}\\d])','giu')
+ const digit=x=>digitsVN[x.toLowerCase()]??Number(x)
+ let a=s.replace(full,(m,base,end='')=>{
+  const n=smallNumber(end)
+  return Number.isInteger(n)&&n>=0&&n<=99?String((/^hai/i.test(base)?2000:1900)+n):m
+ }).replace(serial,(m,...args)=>{
+  const year=args.slice(0,4).map(digit).join('')
+  return /^(19|20)\d\d$/.test(year)?year:m
+ })
+ // Only apply shortened readings after an explicit birth year cue.
+ a=a.replace(/((?:sinh năm|năm sinh|sinh|sn) *[:\-]? *)(mười chín|hai mươi) +((?:\p{L}+ +mươi|mười|linh|lẻ)(?: +(?:mốt|một|hai|ba|bốn|tư|lăm|năm|sáu|bảy|bẩy|tám|chín))?)(?!\p{L})/giu,(m,cue,base,end)=>{
+  const n=smallNumber(end)
+  return Number.isInteger(n)?cue+(smallNumber(base)*100+n):m
+ })
+ return a.replace(/((?:ngày cúng|ngày lễ|cúng ngày|sinh ngày|ngày sinh) +)(?:mùng |mồng )?([\p{L}\d ]{1,22}?) +tháng +([\p{L}\d ]{1,22}?)( +nhuận)? +năm +(\d{4})(?!\d)/giu,(m,cue,d,mo,leap,y)=>{
+  const day=smallNumber(d),month=/^giêng$/i.test(mo)?1:/^chạp$/i.test(mo)?12:smallNumber(mo)
+  return day>=1&&day<=31&&month>=1&&month<=12?cue+day+'/'+month+'/'+y+(leap||''):m
+ })
+}
+function normalizeNames(raw,households){
+ const names=new Map()
+ for(const h of households)for(const m of h.members){
+  if(!m.name?.includes(' ')||m.name.length>350||!/^[\p{L}\p{M} -]+$/u.test(m.name))continue
+  names.set(m.name.toLowerCase(),m.name)
+ }
+ for(const name of names.values()){
+  const pattern=name.replace(/ +/g,'[ \\t]+')
+  raw=raw.replace(new RegExp('(?<![\\p{L}\\p{M}])'+pattern+'(?![\\p{L}\\p{M}])','giu'),()=>name)
+ }
+ return raw
+}
+
 function people(str){
- let arr=[],s=clean(str.replace(/\n/g,';')).replace(/(?:gia quyến|họ và tên|họ tên|thành viên)(?: số \d+)?\s*[:\-]?/gi,' ').replace(/(?:sinh (?:vào )?năm|năm sinh|sinh)\s*[:\-]?\s*(?=\d)/gi,' ')
+ let arr=[],s=clean(str.replace(/\n/g,';')).replace(/(?:gia quyến|họ và tên|họ tên|thành viên|tên là)(?: số \d+)?\s*[:\-]?/gi,' ').replace(/(?<!\p{L})(?:sinh (?:vào )?năm|năm sinh|sinh ngày|ngày sinh|sinh|s\.?n\.?)\s*[:\-]?\s*(?=\d)/giu,' ').replace(/\s+năm\s+(?=\d{4})/g,' ')
  s=s.replace(/(\d{4})\s*\)?\s*(?:,?\s*(?:giới tính\s*)?(nam|nữ))(?=$|[,.;\s])/gi,'$1 $2;').replace(/(\d{4})(?!\d)(?!\s+(?:nam|nữ);)/gi,'$1;')
  for(let part of s.split(/[;\n]+/)){
   part=clean(part.replace(/\b\d{1,2}[\/.]\d{1,2}[\/.](?=\d{4})/g,'').replace(/[(),]/g,' ').replace(/^(?:và |gồm |tiếp theo |người (?:thứ |số )?\d+[:. ]+)+/i,''))
@@ -2345,7 +2389,7 @@ function people(str){
   part=clean(part.replace(/giới tính\s*[: ]+\s*(nam|nữ)/gi,'').replace(/\d{4}(?:\s+(?:nam|nữ))?/gi,''))
   if(!part)continue
   let role=Object.keys(roleNames).sort((a,b)=>b.length-a.length).find(k=>part.toLowerCase().startsWith(k+' ')||part.toLowerCase().startsWith(k+':'))
-  if(role)part=clean(part.slice(role.length)).replace(/^(?:là |tên |tên là )/i,'')
+  if(role)part=clean(part.slice(role.length)).replace(/^(?:tên là |là |tên )/i,'')
   if(!part)continue
   let name=title(part),relation=roleNames[role]||'',gender=g?title(g):guess(name,relation)
   arr.push({role:relation,name,year,gender,guessed:!!gender&&!g})
@@ -2357,7 +2401,9 @@ function people(str){
 }
 const streetLabels='tổ dân phố|thành phố|thị trấn|thị xã|khu phố|thôn|xóm|phường|xã|quận|huyện|tỉnh|ấp|bản|ngõ|ngách|đường|phố|số nhà|số|tầng|tổ|khu|tp\\.?'
 function address(raw){
- let s=clean(raw).replace(/\b(TP\.?)\s+/gi,'thành phố ')
+ let s=clean(raw).replace(/(?<!\p{L})(?:tp\.?\s*)?hcm(?!\p{L})/giu,'thành phố Hồ Chí Minh').replace(/(?<!\p{L})(?:tp\.?\s*)?hn(?!\p{L})/giu,'thành phố Hà Nội')
+  .replace(/(^|[\s,;])(p|q|h|tp)\.\s*(?=[\p{L}\d])/giu,(_,sep,k)=>sep+({p:'phường ',q:'quận ',h:'huyện ',tp:'thành phố '})[k.toLowerCase()])
+  .replace(/\bTP\s+/gi,'thành phố ')
  if(!s)return {}
  s=s.replace(/((?:[,\s]|^))(Hà Nội|Hồ Chí Minh|Đà Nẵng|Hải Phòng|Cần Thơ|Huế)$/i,(m,a,b,i,str)=>/(?:thành phố|tỉnh|phường|xã|đường|quận|huyện)\s*$/i.test(str.slice(0,i))?m:a+'thành phố '+b)
  let matches=[...s.matchAll(new RegExp('(?:^|[ ,;])('+streetLabels+')(?=[ :])','giu'))],x={detail:''},p=[]
@@ -2366,7 +2412,7 @@ function address(raw){
   const m=matches[i],label=m[1].toLowerCase(),name=clean(s.slice(m.index+m[0].length,matches[i+1]?.index))
   const key=/^tỉnh|^thành phố|^tp/.test(label)?'city':/^(quận|huyện|thị xã)$/.test(label)?'district':/^(xã|phường|thị trấn)$/.test(label)?'ward':''
   if(key&&name){if(x[key])p.push(x[key]);x[key]=label+' '+title(name)}
-  else p.push(clean(label+' '+name))
+  else p.push(clean(label+' '+(/^(đường|phố|thôn|xóm|ấp|bản|khu phố)$/.test(label)&&/^[\p{L} -]+$/u.test(name)?title(name):name)))
  }
  x.detail=p.join(', ')
  return infer(x)
@@ -2400,7 +2446,7 @@ function parseOne(raw){
   h.notes='Yêu cầu sớ '+clean(request[1])+'. '
   raw=raw.replace(request[0],' ')
  }
- let s=numbers(raw).replace(/^\s*(?:nhà|gia đình)\s+(?:ông|bà|anh|chị)\s+/i,'').replace(/\s+năm\s+(?=\d{4})/gi,' ').replace(/(\d{4})[,.]?\s+(?:ở|tại)\s+(?=số|ngõ|phố|đường|thôn|xã|phường|quận|huyện|tỉnh|thành phố)/gi,'$1 địa chỉ ').replace(/\r/g,'').replace(/(?:địa chỉ|nơi ở|trú tại|ngụ tại)\s*(?:là\s+)?(?:số\s*([123])\s*:|:)?/gi,(_,n)=>'|address|').replace(/(?:chính tiến|chánh tiến)\s*[:]?/gi,'|departed|').replace(/gia tiên\s*[:]?/gi,'|ancestors|').replace(/(?:nơi cúng|cúng tại)\s*[:]?/gi,'|place|').replace(/(?:ngày cúng|ngày lễ|cúng ngày)\s*[:]?/gi,'|date|').replace(/giờ cúng\s*[:]?/gi,'|hour|').replace(/ghi chú\s*[:]?/gi,'|notes|')
+ let s=numbers(raw).replace(/(?:địa chỉ thường trú|thường trú tại|địa chỉ hiện tại|đang cư trú tại|hiện ở|đang ở|đ\/c\s*:)/gi,'địa chỉ ').replace(/^\s*(?:nhà|gia đình)\s+(?:ông|bà|anh|chị)\s+/i,'').replace(/(\d{4})[,.]?\s+(?:ở|tại)\s+(?=số|ngõ|phố|đường|thôn|xã|phường|quận|huyện|tỉnh|thành phố)/gi,'$1 địa chỉ ').replace(/\r/g,'').replace(/(?:địa chỉ|nơi ở|trú tại|ngụ tại)\s*(?:là\s+)?(?:số\s*([123])\s*:|:)?/gi,(_,n)=>'|address|').replace(/(?:chính tiến|chánh tiến)\s*[:]?/gi,'|departed|').replace(/gia tiên\s*[:]?/gi,'|ancestors|').replace(/(?:nơi cúng|cúng tại)\s*[:]?/gi,'|place|').replace(/(?:ngày cúng|ngày lễ|cúng ngày)\s*[:]?/gi,'|date|').replace(/giờ cúng\s*[:]?/gi,'|hour|').replace(/ghi chú\s*[:]?/gi,'|notes|')
  const a=s.split('|')
  h.members=people(a[0].replace(/\n/g,';'))
  for(let i=1;i<a.length;i+=2){
@@ -2451,6 +2497,7 @@ function infer(x){
  let parts=x.detail.replace(/,/g,' ').split(/\s+/).filter(Boolean)
  for(const [key,k,rx,unit]of [['city',4,/省$/,'tỉnh'],['district',5,/縣$/,'huyện'],['ward',6,/社$/,'xã']]){
   if(x[key]||(k<6&&x.ward))continue
+  if(key==='ward'&&/^(?:số(?: nhà)? )?\d+[a-z]?\s+\p{L}/iu.test(x.detail)&&!x.detail.includes(','))continue
   for(let len=Math.min(4,parts.length);len>=2;len--){
    const place=parts.slice(-len).join(' '),v=wordMap[k].get(compact(place))
    if(!v||streetLabels.split('|').some(l=>compact(parts.at(-len-1)||'')===l))continue
@@ -3261,7 +3308,7 @@ const Team=(()=>{
   warning=''
   try{
    const session=auth
-   if(!s){s=await api('read');if(auth!==session){s=null;return}force=true}
+   if(!s){const first=await api('read');if(auth!==session)return;s=first;force=true}
    q=await queue()
    if(q.length)force=true
    if(q.length&&view==='team')draw()
@@ -3288,6 +3335,7 @@ const Team=(()=>{
   }catch(e){
    warning=e.denied?e.message:'Chưa đồng bộ. Kiểm tra kết nối và thử lại.'
    if(e.denied){s=null;q=[];event=null}
+   else if(s)q=await queue().catch(()=>q)
    force=true
   }
   if(view==='team'&&(force||q.length||warning))draw()
@@ -3544,11 +3592,11 @@ const Team=(()=>{
   }
  })
  function poll(){if(view==='team'&&auth&&!document.hidden&&!$('modal').open&&!document.activeElement.matches('input,select,textarea'))work(()=>sync())}
- setInterval(poll,30000);window.addEventListener('online',poll);document.addEventListener('visibilitychange',poll)
+ setInterval(poll,30000);window.addEventListener('online',()=>{if(auth&&q.length&&!$('modal').open)work(()=>sync(true));else poll()});document.addEventListener('visibilitychange',poll)
  return {open(){
   const active=retrieve(key,null)
   if(active?.key!==auth?.key){s=null;event=null;q=[];chosen.clear();query=''}
-  auth=active
+  if(active?.key!==auth?.key||active?.room!==auth?.room)auth=active
   if(!auth){s=null;draw();return}
   if(s)draw();else $('app').innerHTML=hero('Làm việc nhóm','Đang kết nối…')
   work(()=>sync(true))
@@ -3727,7 +3775,7 @@ function listResults(){
   const res=forms.filter(v=>(!onlyFav||favorites.has(v.n))&&(!filter||v.k===filter)&&fold([v.n,v.s,v.t,books[v.k]].join(' ')).includes(q)).sort((a,b)=>Number(b.t==='Thổ Công')-Number(a.t==='Thổ Công'))
   n=res.length
   s='<div class="row picked"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span><small>Ảnh minh họa</small></div><div class="gallery">'+res.slice(start,start+size).map(v=>'<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>').join('')+'</div>'
-  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.1.0').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
+  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.2.0').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
  }else{
   const needle=q.replace(/\s/g,''),res=[],top=[]
   for(let r of Dict.words){
@@ -3745,7 +3793,7 @@ function listResults(){
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},60000)}
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.1.0')
+ await script('xem.js?v=2.2.0')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'" src="data:image/png;base64,'+png+'">').join('')+'</div>'+
@@ -3776,11 +3824,7 @@ function parse(){
  if(reco)stopVoice()
  let next=parseBatch(raw)
  const use=()=>{remember()
- for(const h of next)for(const m of h.members){
-  if(!m.name?.includes(' ')||!/^[\p{L}\p{M} -]+$/u.test(m.name))continue
-  const pattern=m.name.replace(/ +/g,'[ \\t]+')
-  raw=raw.replace(new RegExp('(?<![\\p{L}\\p{M}])'+pattern+'(?![\\p{L}\\p{M}])','giu'),()=>m.name)
- }
+ raw=normalizeNames(raw,next)
  $('raw').value=raw;volumeUI()
  batch=next;editing='';active=0;tab='members';editorDirty=true;saveDraft();reviewAgain();if(innerWidth<=1070||$('review').getBoundingClientRect().top<0)$('review').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});notify('Đã tách '+batch.length+' hộ. Hãy soát lại trước khi lưu.')}
  if(editorDirty||editing)ask('Tách lại thông tin?','Thao tác này thay thế phần đang chỉnh sửa và tạo hộ mới. Các hộ đã lưu vẫn được giữ nguyên.',use,'Tách lại')
@@ -3798,8 +3842,8 @@ function photoReader(){
  if(reco)stopVoice()
  modal('Nhập từ ảnh','<p>Chọn ảnh rõ, chữ nằm ngang, mỗi người một dòng. Ảnh được đọc trên thiết bị. Lần đầu tải khoảng 14 MB cho chữ in. Viết tay cần tải thêm mô hình lớn (khoảng 103 MB trước nén), nên dùng Wi-Fi.</p>'+
  '<div class="ksBar">'+btn('pickPhoto','Chọn ảnh','','btn primary')+btn('takePhoto','Chụp ảnh','','btn pale')+'<input type="file" accept="image/*" id="sourcePhoto" hidden></div>'+
- '<div id="photoEdit" hidden><div class="ksBar">'+select('photoMode',[["auto","Danh sách in"],["hand","Viết tay · thử nghiệm"],["line","Một dòng"]],"auto","Cách đọc")+'<button type="button" class="link" id="rotatePhoto">Xoay 90°</button><button type="button" class="link" id="resetCrop">Toàn ảnh</button></div>'+
- '<p>Kéo trên ảnh để khoanh vùng cần đọc. Với chữ viết tay, nên chọn từng dòng, chữ tách nét. Chữ liền nét và dấu có thể sai.</p><div class="ksPhoto"><canvas id="photoView"></canvas></div>'+
+ '<div id="photoEdit" hidden><div class="ksBar">'+select('photoMode',[["auto","Danh sách in"],["hand","Viết tay · một dòng"],["handList","Viết tay · nhiều dòng (thử nghiệm)"],["line","Một dòng"]],"auto","Cách đọc")+'<button type="button" class="link" id="rotatePhoto">Xoay 90°</button><button type="button" class="link" id="resetCrop">Toàn ảnh</button></div>'+
+ '<p>Kéo trên ảnh để khoanh vùng cần đọc. Với danh sách viết tay, chọn tối đa 10 dòng cách nhau rõ. Nếu dính dòng, khoanh riêng từng dòng. Soát lại dấu và năm sinh.</p><div class="ksPhoto"><canvas id="photoView"></canvas></div>'+
  '<div class="ksBar"><button id="readPhoto" type="button" class="btn primary">Đọc vùng đã chọn</button><label><input id="photoAppend" type="checkbox"> Nối vào kết quả trước</label></div></div>'+
  '<p role="status" id="photoStatus"></p><div id="ocrCompare" class="ksList"></div><label class="ctrl">Kiểm tra và sửa kết quả<textarea id="photoText" rows="5" maxlength="30000" placeholder="Kiểm tra dấu, năm sinh và tên. Cách hai hộ bằng một dòng trống."></textarea></label>'+
  '<label class="ksCheck"><input type="checkbox" id="splitPhoto"> Mỗi dòng là một hộ riêng</label>',
@@ -3861,11 +3905,13 @@ function photoReader(){
   const fail=message=>{if(alive()&&serial===token){status.textContent=message;stop()}}
   watch=setTimeout(()=>fail('Đọc ảnh quá lâu. Thử chọn vùng nhỏ hơn.'),300000)
   try{
-   const mode=$('photoMode').value,lines=photoLines(original,crop,mode)
-   if(!window.ksWorkerCode)await script('libs.js?v=2.1.0')
-   if(mode==='hand'&&alive()&&serial===token){
+   const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
+   const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
+   if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.2.0')
+   if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.1.0'),script('decoder.js?v=2.1.0')])
+    await Promise.all([script('encoder.js?v=2.2.0'),script('decoder.js?v=2.2.0')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -3875,26 +3921,64 @@ function photoReader(){
     if(!alive()||serial!==token)return
     if(data.error)return fail('Chưa đọc được ảnh. '+data.error)
     if(data.done){status.textContent='Đã đọc '+data.done+' / '+lines.length+' dòng…';return}
-    const found=data.lines.map(x=>!x.text&&x.other?.text?x.other:x).filter(x=>x.text)
-    if(!found.length)return fail('Chưa nhận ra chữ. Khoanh vùng sát một dòng và thử lại.')
+    const found=data.lines.map(x=>!x.text&&x.other?.text?{...x.other,score:0}:x)
+    if(!found.some(x=>x.text))return fail('Chưa nhận ra chữ. Khoanh vùng sát một dòng và thử lại.')
     const low=found.map((r,i)=>r.score<.85?i+1:0).filter(Boolean)
-    const result=found.map(r=>r.text).join('\n')
-    text.value=($('photoAppend').checked&&text.value.trim()?text.value.trim()+'\n':'')+result
-    status.textContent='Đã đọc '+found.length+' dòng. '+(low.length?'Soát kỹ dòng '+low.join(', ')+'. ':'')+'Kiểm tra từng tên và năm trước khi nhập.'
-    const alt=found[0].other?.text
-    if(alt&&alt!==result){
-     const years=v=>(v.match(/\d{4}/g)||[]).join(', ')
-     const alert=years(alt)!==years(result)?'Hai cách đọc khác nhau về năm. Kiểm tra trực tiếp trên ảnh. ':''
-     $('ocrCompare').textContent=alert+'Kết quả đối chiếu từ bộ đọc chữ in: '+alt
-    }
+    const before=$('photoAppend').checked?text.value.trim():''
+    const offset=before?before.split('\n').length:0
+    const result=found.map(r=>r.text||'[Chưa đọc được]').join('\n')
+    const combined=(before?before+'\n':'')+result
+    if(combined.length>30000)return fail('Tổng nội dung vượt 30.000 ký tự. Hãy nhập phần trước rồi thử lại.')
+    text.value=combined
+    status.textContent='Đã xử lý '+found.length+' dòng. '+(low.length?'Soát kỹ dòng '+low.join(', ')+'. ':'')+'Kiểm tra từng tên và năm trước khi nhập.'
+    found.forEach((r,i)=>{
+     if(!hand&&r.score>=.85&&r.text)return
+     const card=document.createElement('div'),preview=document.createElement('canvas'),source=lines[i]
+     preview.width=source.width;preview.height=source.height;preview.getContext('2d').putImageData(source,0,0)
+     preview.setAttribute('aria-label','Ảnh dòng '+(i+1))
+     card.append(preview)
+     const alt=r.other?.text,years=v=>(v.match(/\d{4}/g)||[]).join(', ')
+     const warn=alt&&years(alt)!==years(r.text)
+     const note=document.createElement('small')
+     note.textContent='Dòng '+(offset+i+1)+' · '+(warn?'Hai cách đọc khác nhau về năm. Kiểm tra trực tiếp trên ảnh.':!r.text?'Chưa nhận dạng được. Hãy nhập lại dòng này.':'Đối chiếu trước khi nhập.')
+     if(warn)note.className='ksWarn'
+     card.append(note)
+     let previous=r.text||'[Chưa đọc được]'
+     for(const option of [...new Set([r.text,alt].filter(Boolean))]){
+      const b=document.createElement('button')
+      b.type='button';b.className='btn outline'
+      b.textContent=(option===r.text?(hand?'Bản đọc đầu':'Chữ in'):'Đối chiếu')+' · '+option
+      b.onclick=()=>{
+       const content=text.value.split('\n'),at=offset+i
+       if(content[at]!==previous||content.length!==offset+found.length){
+        status.textContent='Nội dung đã được sửa. Hãy kiểm tra và chọn phần cần thay trực tiếp trong ô kết quả.'
+        return
+       }
+       content[at]=previous=option;text.value=content.join('\n')
+       for(const button of card.querySelectorAll('button'))button.setAttribute('aria-pressed',String(b===button))
+       note.textContent='Đã chọn cách đọc cho dòng '+(at+1)+'. Hãy kiểm tra lại.'
+      }
+      card.append(b)
+     }
+     $('ocrCompare').append(card)
+    })
     $('photoAppend').checked=true
-    stop();text.scrollIntoView({block:'nearest'})
+    stop();($('ocrCompare').childElementCount?$('ocrCompare'):text).scrollIntoView({block:'nearest'})
    }
-   if(mode==='hand'){
-    status.textContent='Đang nhận dạng một dòng viết tay…'
-    let extra=null
-    try{extra=photoLines(original,crop,'line')[0]}catch{}
-    worker.postMessage({image:lines[0],extra,encoder:window.ksencoder,decoder:window.ksdecoder})
+   if(hand){
+    status.textContent='Đang nhận dạng '+lines.length+' dòng viết tay…'
+    const rows=lines.map(line=>{
+     if(mode==='hand'){
+      let extra=null
+      try{extra=photoLines(original,crop,'line')[0]}catch{}
+      if(!extra||extra.width<80)return {image:line,extra}
+      line=extra
+     }
+     const c=document.createElement('canvas')
+     c.width=line.width;c.height=line.height;c.getContext('2d').putImageData(line,0,0)
+     return {image:photoLines(c,null,'hand')[0],extra:line}
+    })
+    worker.postMessage({rows,encoder:window.ksencoder,decoder:window.ksdecoder})
    }else worker.postMessage(lines)
   }catch(e){fail(e.message)}
  }
@@ -3944,8 +4028,11 @@ function photoLines(canvas,box,mode){
  })
 }
 
-function dictated(text){
- return text.normalize('NFC').replace(/\s*(?:hộ tiếp theo|sang hộ mới|cách một dòng)\s*/gi,'\n\n').replace(/[ \t]*xuống dòng[ \t]*/gi,'\n').replace(/[ \t]*dấu phẩy[ \t]*/gi,', ').replace(/[ \t]*chấm phẩy[ \t]*/gi,'; ').replace(/^\s+/,'')
+function dictated(text,final=true){
+ const words=text.normalize('NFC').replace(/\s*(?:hộ tiếp theo|sang hộ mới|chuyển hộ|hết hộ|cách một dòng)\s*/gi,'\n\n').replace(/[ \t]*(?:xuống dòng|sang dòng mới)[ \t]*/gi,'\n').replace(/[ \t]*dấu phẩy[ \t]*/gi,', ').replace(/[ \t]*chấm phẩy[ \t]*/gi,'; ').replace(/[ \t]*dấu hai chấm[ \t]*/gi,': ').replace(/^\s+/,'')
+ if(!final)return words
+ const converted=numbers(words)
+ try{return normalizeNames(converted,parseBatch(converted))}catch{return converted}
 }
 function voice(){
  if(reco){stopVoice();return}
@@ -3959,14 +4046,15 @@ function voice(){
   const latest=e.results[e.results.length-1]
   if(!latest)return
   const choices=Array.from(latest,a=>a.transcript.trim())
-  const phrase=v=>prefix+dictated([...chunks.slice(0,-1),v].join(' '))
+  const phrase=v=>prefix+dictated([...chunks.slice(0,-1),v].join(' '),latest.isFinal)
   raw=phrase(choices[0]).slice(0,30000);$('raw').value=raw;volumeUI();saveDraft()
   const area=$('voiceChoices')
   area.hidden=!(latest.isFinal&&(choices.length>1||latest[0].confidence>0&&latest[0].confidence<.8))
-  area.textContent=area.hidden?'':'Soát lại câu vừa đọc'
+  const disputed=new Set(choices.map(c=>(numbers(c).match(/\d{4}/g)||[]).join(','))).size>1
+  area.textContent=area.hidden?'':disputed?'Các phương án khác năm. Chọn câu đúng.':'Soát lại câu vừa đọc'
   if(!area.hidden)for(const v of choices){
    const button=document.createElement('button')
-   button.type='button';button.className='link';button.textContent=v
+   button.type='button';button.className='link';button.textContent=dictated(v)
    button.onclick=()=>{stopVoice();remember();raw=phrase(v).slice(0,30000);$('raw').value=raw;area.hidden=true;saveDraft();volumeUI();syncHistory()}
    area.append(button)
   }
@@ -4067,8 +4155,10 @@ async function action(a,b){
   input.click();break}
  case 'importPhoto':{
   let value=$('photoText').value.trim()
+  if(value.includes('[Chưa đọc được]')){$('photoStatus').textContent='Hãy sửa hoặc bỏ dòng chưa đọc được trước khi nhập.';return}
   if(!value){$('photoStatus').textContent='Chưa có nội dung để thêm.';break}
   if($('splitPhoto').checked)value=value.split(/\n+/).map(v=>v.trim()).filter(Boolean).join('\n\n')
+  try{value=normalizeNames(value,parseBatch(value))}catch{}
   const next=(raw.trim()?raw.trim()+'\n\n':'')+value
   if(next.length>30000){$('photoStatus').textContent='Vượt 30.000 ký tự. Hãy chia thành các lượt nhỏ.';break}
   remember();raw=next;$('raw').value=raw;$('modal').close();volumeUI();syncHistory();saveDraft();$('raw').focus();break}
@@ -4339,7 +4429,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.1.0",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.2.0",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
