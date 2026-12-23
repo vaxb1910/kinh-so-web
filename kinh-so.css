@@ -305,3 +305,25 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
  .proofBar .btn{min-height:40px}
 }
 
+
+.ksBar,.ksTools,.ksCheck{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ksBar,.ksCheck{margin:12px 0}.ksBar label{font-size:14px}.ksBar input,.ksBar select{border:1px solid var(--line);padding:8px;border-radius:8px;background:white;color:inherit;max-width:100%}
+.ksTile{display:flex;flex-direction:column;min-width:0}.ksTile .printCard{width:100%;flex:1}.ksTools{justify-content:space-between;padding:6px;font-size:13px}
+.ksList>div{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.ksList small{color:var(--pigment-22)}
+#voiceChoices[hidden]{display:none}
+#voiceChoices .link{white-space:normal;text-align:left;overflow-wrap:anywhere}
+.ksPhoto{background:var(--mint);text-align:center;border-radius:10px;overflow:hidden}
+#photoView{display:block;max-width:100%;width:auto;max-height:42vh;touch-action:none;cursor:crosshair;margin:auto}
+#photoText{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;line-height:1.5;resize:vertical}
+#photoStatus{color:var(--accent);font-weight:600}
+.captureText>.row{flex-wrap:wrap}
+.ksState{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ksState select,#wordSearch{max-width:100%;border:1px solid var(--line);padding:7px;background:var(--surface);color:var(--accent);border-radius:8px;font-size:14px}
+.ksSummary{padding:12px 16px 0;color:var(--accent)}
+.ksTools label{display:flex;gap:5px;align-items:center;cursor:pointer;min-height:34px}
+.ksTile:has(input:checked){background:var(--mint);border-radius:10px;outline:1px solid var(--accent)}
+.ksBar select{width:auto;max-width:100%}
+.ksBar input[type=date]{min-width:130px}
+.proof .modalFoot{flex-wrap:wrap}
+@media(max-width:680px){.ksBar{gap:7px}.ksTools{gap:2px}.ksBar input{min-width:0}.ksBar label{display:flex;flex-wrap:wrap;align-items:center;gap:4px}.proof .modalFoot .btn{padding:7px 10px;font-size:12px;min-width:0;flex:1 1 auto}}
+.wide.proof .modalFoot [data-act="returnJobs"]{display:inline-flex}

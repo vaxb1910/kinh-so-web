@@ -1,4 +1,12 @@
-# Kính Sớ 1.0.2
+# Kính Sớ 1.3.0
+
+Nhập từ ảnh chạy trên thiết bị. Với chữ viết tay, chọn từng dòng rồi soát kết quả. Nhập giọng nói phụ thuộc trình duyệt, hỗ trợ lệnh “xuống dòng”, “hộ tiếp theo” và “dấu phẩy”.
+
+Chọn ngày dương để đổi sang âm lịch Việt Nam. Hãy kiểm tra tháng nhuận vì sổ Excel gốc không có trường riêng cho tháng nhuận.
+
+Chọn hộ trong Sổ gia đình, đánh dấu mẫu rồi chọn Lập lô. Mỗi phần gồm tối đa 20 trang cùng khổ giấy. Đánh dấu Đã in hoặc Đã nhận sau khi xác nhận thực tế.
+
+Từ điển cá nhân, hồ sơ và mẫu yêu thích có thể sao lưu trong tệp JSON. Lịch sử tạo PDF và mở hộp thoại in chỉ lưu trên trình duyệt hiện tại.
 
 Mỗi hộ có thể ghi tối đa 30 dòng Tiến mã và 10 dòng Tụng kinh. Mục Hán Nôm cho phép xác nhận tên dùng khi xem, in hoặc tải PDF. Sổ Excel dùng từ điển riêng. Chọn 300 dpi cho chữ nhỏ hoặc 225 dpi để tiết kiệm bộ nhớ.
 
