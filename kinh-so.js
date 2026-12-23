@@ -3606,7 +3606,7 @@ function nav(){
  document.querySelectorAll('.navItem.on').forEach(t=>t.setAttribute('aria-current','page'))
 }
 function dataMenu(){
- modal('Dữ liệu và thiết bị','<div class="menuLinks">'+btn('import','Nhập hộ từ tệp','FileUp','')+btn('backup','Sao lưu sổ gia đình','Download','')+btn('phone','Mở trên điện thoại','Smartphone','')+btn('guide','Hướng dẫn sử dụng','CircleHelp','')+'</div><p class="privacy">'+(storeOK?'Bạn đã lưu '+db.length+' hộ trên trình duyệt này. Hãy sao lưu trước khi đổi máy hoặc xóa dữ liệu trình duyệt.':'Trình duyệt đang chặn lưu dữ liệu. Hãy tải bản sao trước khi đóng cửa sổ.')+'</p>')
+ modal('Dữ liệu và thiết bị','<div class="menuLinks">'+(window.KSOffline?btn('offline','Cài đặt và ngoại tuyến','Download',''):'')+btn('import','Nhập hộ từ tệp','FileUp','')+btn('backup','Sao lưu sổ gia đình','Download','')+btn('phone','Mở trên điện thoại','Smartphone','')+btn('guide','Hướng dẫn sử dụng','CircleHelp','')+'</div><p class="privacy">'+(storeOK?'Bạn đã lưu '+db.length+' hộ trên trình duyệt này. Hãy sao lưu trước khi đổi máy hoặc xóa dữ liệu trình duyệt.':'Trình duyệt đang chặn lưu dữ liệu. Hãy tải bản sao trước khi đóng cửa sổ.')+'</p>')
 }
 function hero(title,sub){return '<div class="hero"><div class="sky"></div><div class="hero-text"><h1>'+title+'</h1><p>'+sub+'</p></div></div>'}
 function render(){
@@ -3727,7 +3727,7 @@ function listResults(){
   const res=forms.filter(v=>(!onlyFav||favorites.has(v.n))&&(!filter||v.k===filter)&&fold([v.n,v.s,v.t,books[v.k]].join(' ')).includes(q)).sort((a,b)=>Number(b.t==='Thổ Công')-Number(a.t==='Thổ Công'))
   n=res.length
   s='<div class="row picked"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span><small>Ảnh minh họa</small></div><div class="gallery">'+res.slice(start,start+size).map(v=>'<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>').join('')+'</div>'
-  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.0.1').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
+  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.1.0').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
  }else{
   const needle=q.replace(/\s/g,''),res=[],top=[]
   for(let r of Dict.words){
@@ -3745,7 +3745,7 @@ function listResults(){
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},60000)}
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.0.1')
+ await script('xem.js?v=2.1.0')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'" src="data:image/png;base64,'+png+'">').join('')+'</div>'+
@@ -3862,10 +3862,10 @@ function photoReader(){
   watch=setTimeout(()=>fail('Đọc ảnh quá lâu. Thử chọn vùng nhỏ hơn.'),300000)
   try{
    const mode=$('photoMode').value,lines=photoLines(original,crop,mode)
-   if(!window.ksWorkerCode)await script('libs.js?v=2.0.1')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.1.0')
    if(mode==='hand'&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.0.1'),script('decoder.js?v=2.0.1')])
+    await Promise.all([script('encoder.js?v=2.1.0'),script('decoder.js?v=2.1.0')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4073,6 +4073,7 @@ async function action(a,b){
   if(next.length>30000){$('photoStatus').textContent='Vượt 30.000 ký tự. Hãy chia thành các lượt nhỏ.';break}
   remember();raw=next;$('raw').value=raw;$('modal').close();volumeUI();syncHistory();saveDraft();$('raw').focus();break}
  case 'menu':dataMenu();break
+ case 'offline':window.KSOffline?.open();break
  case 'guide':guide();break
  case 'phone':phone();break
  case 'go':go(b);break
@@ -4336,3 +4337,101 @@ render()
 if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
+
+;(()=>{
+const version="2.1.0",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
+// Included only in the HTTPS and localhost web build.
+const Offline=(()=>{
+ const supported=window.isSecureContext&&'serviceWorker' in navigator
+ let reg,offer,message='',active='',refresh=false
+ const labels={print:'In sớ và tải PDF',preview:'Ảnh xem trước 750 mẫu',excel:'Xuất sổ Excel',ocr:'Đọc chữ in',hand:'Bộ đọc chữ viết tay'}
+ const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone
+ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e})
+ window.addEventListener('appinstalled',()=>{offer=null;notify('Đã cài Kính Sớ.')})
+ function send(worker,op,pack){
+  return new Promise((resolve,reject)=>{
+   const c=new MessageChannel()
+   const timer=setTimeout(()=>{c.port1.close();reject(Error('Chưa nhận được phản hồi. Hãy thử lại.'))},300000)
+   c.port1.onmessage=({data})=>{
+    if(data.progress){if($('ksDownload'))$('ksDownload').textContent='Đang xử lý '+data.progress;return}
+    clearTimeout(timer);c.port1.close()
+    if(data.error)reject(Error(data.error));else resolve(data)
+   }
+   worker.postMessage({op,pack},[c.port2])
+  })
+ }
+ function updated(){
+  if(reg?.waiting&&navigator.serviceWorker.controller){
+   notify('Có bản mới. Mở Dữ liệu → Cài đặt và ngoại tuyến để cập nhật.')
+   if($('ksOffline'))panel()
+  }
+ }
+ async function start(){
+  try{
+   reg=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
+   const watch=w=>w?.addEventListener('statechange',()=>{
+    if(w.state==='installed')setTimeout(updated,100)
+    if(w.state==='redundant'&&!reg.active)message='Chưa lưu được ứng dụng. Kiểm tra dung lượng và tải lại trang.'
+    if($('ksOffline'))panel()
+   })
+   watch(reg.installing);reg.addEventListener('updatefound',()=>watch(reg.installing));updated()
+   await navigator.serviceWorker.ready
+   if($('ksOffline'))panel()
+  }catch{message='Bộ nhớ ngoại tuyến không khả dụng trong trình duyệt này.'}
+ }
+ if(supported){
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refresh)location.reload()})
+  window.addEventListener('load',start)
+ }
+ const act=(op,label,param='',main=false)=>'<button type="button" class="btn '+(main?'primary':'outline')+'" data-off="'+op+'" data-id="'+param+'" '+(active?'disabled':'')+'>'+label+'</button>'
+ async function panel(){
+  const root=$('ksOffline')
+  if(!root)return
+  let state={}
+  if(reg?.active?.state==='activated'){
+   try{state=(await send(reg.active,'status')).state}catch(e){message=e.message}
+  }
+  if(!root.isConnected)return
+  const ready=state.core===packs.core.length
+  const installing=reg?.waiting&&navigator.serviceWorker.controller
+  root.innerHTML='<div class="ksLine"><strong>Kính Sớ '+version+'</strong>'+
+   (installing?act('apply','Cập nhật ngay','',true):act('update','Kiểm tra bản mới'))+'</div>'+
+   (installing?'<p>Đã có bản mới. Lưu công việc trước khi tải lại. Các gói có thay đổi cần tải lại.</p>':'')+
+   (standalone()?'<small>Đang chạy như ứng dụng.</small>':(offer?act('install','Cài Kính Sớ','',true):
+    '<small>Trên iPhone và iPad, chọn Chia sẻ → Thêm vào Màn hình chính. Trên Chrome hoặc Edge, tìm lệnh cài ứng dụng trong menu trình duyệt.</small>'))+
+   '<div class="'+(ready?'ksState':'ksWarn')+'">'+(ready?'Đã lưu ứng dụng, nhập hộ và từ điển ngoại tuyến.':supported?'Đang chuẩn bị ứng dụng ngoại tuyến…':'Cần trình duyệt hỗ trợ và kết nối HTTPS.')+'</div>'+
+   '<p role="status" id="ksDownload">'+html(active?'Đang xử lý '+labels[active]+'…':message)+'</p>'+
+   (ready?Object.entries(labels).map(([id,label])=>{
+     const done=state[id]===packs[id].length
+     return '<div class="ksLine ksSheet"><strong>'+label+'<br><small>'+sizes[id]+' MB · '+(done?'Đã lưu':state[id]?'Đã lưu một phần':'Chưa lưu')+'</small></strong>'+
+      (done?'':act('save',state[id]?'Tải tiếp':'Tải về',id))+(state[id]?act('delete','Gỡ gói',id):'')+'</div>'
+   }).join(''):'')+
+   '<small>Chữ viết tay cần cả gói Đọc chữ in. In cá nhân cần gói In sớ và tải PDF. Làm việc nhóm cần mạng để mở sổ, duyệt, nhận và xuất lô. Giọng nói tùy trình duyệt. Gỡ gói không xóa hồ sơ. Hãy sao lưu sổ riêng vì trình duyệt có thể dọn bộ nhớ.</small>'
+ }
+ document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-off]')
+  if(!b||active)return
+  const {off,id}=b.dataset
+  message=''
+  try{
+   if(off==='install'&&offer){await offer.prompt();offer=null}
+   else if(off==='update'){
+    if(!reg)throw Error('Chưa kết nối được dịch vụ ngoại tuyến.')
+    await reg.update();message=reg.installing?'Đang tải bản mới…':'Đã kiểm tra phiên bản.'
+   }else if(off==='apply'){
+    if(reco||editorDirty||!storeOK)throw Error('Hãy dừng đọc, lưu hồ sơ và kiểm tra bộ nhớ trước khi cập nhật.')
+    refresh=true;await send(reg.waiting,'activate')
+   }else{
+    active=id;panel()
+    await send(reg.active,off,id)
+    message=labels[id]+(off==='save'?' đã sẵn sàng.':' đã được gỡ.')
+   }
+  }catch(err){refresh=false;message=err.message;notify(message)}
+  finally{active='';panel()}
+ })
+ return {open(){modal('Cài đặt và ngoại tuyến','<div class="ksForm" id="ksOffline"></div>');panel()}}
+})()
+
+window.KSOffline=Offline
+})()

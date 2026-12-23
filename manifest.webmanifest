@@ -1,0 +1,16 @@
+{
+ "id": "./",
+ "name": "Kính Sớ",
+ "short_name": "Kính Sớ",
+ "description": "Nhập hồ sơ gia đình, tra Hán Nôm, lập và in sớ.",
+ "lang": "vi",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "theme_color": "#123f35",
+ "background_color": "#f7f7f0",
+ "icons": [
+  {"src":"app-192.png","sizes":"192x192","type":"image/png"},
+  {"src":"app-512.png","sizes":"512x512","type":"image/png"}
+ ]
+}
