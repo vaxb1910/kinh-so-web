@@ -2321,7 +2321,7 @@ const currentYear=()=>new Date().getFullYear()
 const lunar=y=>y>1000?('Giáp Ất Bính Đinh Mậu Kỷ Canh Tân Nhâm Quý'.split(' ')[(y-4)%10]+' '+'Tý Sửu Dần Mão Thìn Tỵ Ngọ Mùi Thân Dậu Tuất Hợi'.split(' ')[(y-4)%12]):''
 const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10)
 function household(){return {id:id(),label:'',group:'',members:[],addresses:[{}],ceremony:{},departed:[],ancestors:[],offerings:[],sutras:[],notes:'',checked:true,source:''}}
-const roleNames={'chủ hộ':'Chủ hộ','tín chủ':'Chủ hộ','gia chủ':'Chủ hộ','chồng':'Chồng','vợ':'Vợ','con trai':'Con trai','con gái':'Con gái','con':'Con','con dâu':'Con dâu','con rể':'Con rể','trưởng nam':'Trưởng nam','thứ nam':'Thứ nam','trưởng nữ':'Trưởng nữ','thứ nữ':'Thứ nữ','cha':'Cha','mẹ':'Mẹ','bố':'Bố','ông nội':'Ông nội','bà nội':'Bà nội','ông ngoại':'Ông ngoại','bà ngoại':'Bà ngoại','cháu':'Cháu','anh':'Anh','chị':'Chị','em':'Em','ông':'Ông','bà':'Bà','cụ':'Cụ'}
+const roleNames={'chủ hộ':'Chủ hộ','tín chủ':'Chủ hộ','gia chủ':'Chủ hộ','người yêu':'Người yêu','chồng':'Chồng','vợ':'Vợ','con trai':'Con trai','con gái':'Con gái','con':'Con','con dâu':'Con dâu','con rể':'Con rể','trưởng nam':'Trưởng nam','thứ nam':'Thứ nam','trưởng nữ':'Trưởng nữ','thứ nữ':'Thứ nữ','cha':'Cha','mẹ':'Mẹ','bố':'Bố','ông nội':'Ông nội','bà nội':'Bà nội','ông ngoại':'Ông ngoại','bà ngoại':'Bà ngoại','cháu':'Cháu','anh':'Anh','chị':'Chị','em':'Em','ông':'Ông','bà':'Bà','cụ':'Cụ'}
 function guess(name,role){
  if(/^(vợ|mẹ|chị|bà.*|.*(gái|nữ|dâu))$/i.test(role))return 'Nữ'
  if(/^(chồng|cha|bố|anh|ông.*|.*(trai|nam|rể))$/i.test(role))return 'Nam'
@@ -2405,6 +2405,7 @@ function address(raw){
   .replace(/(^|[\s,;])(p|q|h|tp)\.\s*(?=[\p{L}\d])/giu,(_,sep,k)=>sep+({p:'phường ',q:'quận ',h:'huyện ',tp:'thành phố '})[k.toLowerCase()])
   .replace(/\bTP\s+/gi,'thành phố ')
  if(!s)return {}
+ s=s.replace(/((?:số nhà|số|ngách|ngõ|hẻm)\s+\d+[a-z]?)\s+(?:trên|gạch chéo|chia)\s+(\d+[a-z]?)(?![\p{L}\d])/giu,'$1/$2')
  s=s.replace(/((?:[,\s]|^))(Hà Nội|Hồ Chí Minh|Đà Nẵng|Hải Phòng|Cần Thơ|Huế)$/i,(m,a,b,i,str)=>/(?:thành phố|tỉnh|phường|xã|đường|quận|huyện)\s*$/i.test(str.slice(0,i))?m:a+'thành phố '+b)
  let matches=[...s.matchAll(new RegExp('(?:^|[ ,;])('+streetLabels+')(?=[ :])','giu'))],x={detail:''},p=[]
  const first=clean(s.slice(0,matches.length?matches[0].index:s.length));if(first)p.push(first)
@@ -2438,6 +2439,20 @@ function deceased(s,ancestor){
  if(!x.gender&&!ancestor)x.gender=guess(x.name,x.role||'')
  return x
 }
+// Infer a residential address only inside the household introduction, never inside notes or ceremony fields.
+const homeCue=/(?:^|[\s,;.:])(?:(?:cả nhà|gia đình|nhà|hiện|hiện đang|đang|cùng|sinh sống|sống)\s+ở(?:\s+tại)?|nhà tại|(?:sinh sống|sống)\s+tại|nhà(?=\s+số\s*\d)|(?:ở(?: tại)?|tại)(?=\s+(?:\d|số|ngõ|ngách|phố|đường|thôn|xóm|ấp|bản|xã|phường|quận|huyện|tỉnh|thành phố)))(?:\s*:\s*|\s+)/iu
+const streetStart=/^(?=(?:số(?: nhà)?\s*\d|(?:ngõ|ngách|đường|phố|phường|thôn|xóm|ấp|bản|xã|quận|huyện|tỉnh|thành phố)\s+[\p{L}\d]|\d+[a-z]?\s+(?:đường|phố|ngõ|ngách)\s))/iu
+function splitHome(intro){
+ const cue=homeCue.exec(intro)
+ if(cue)return [intro.slice(0,cue.index),intro.slice(cue.index+cue[0].length)]
+ // A bare street must follow a year or a separator to avoid splitting people's names.
+ const bare=/(?:\b(?:1[6-9]|20)\d{2}(?:[ \t]+(?:nam|nữ))?(?!\d)[\s.,;:-]+|[,;\n]\s*)/giu
+ for(const match of intro.matchAll(bare)){
+  const rest=intro.slice(match.index+match[0].length)
+  if(streetStart.test(rest))return [intro.slice(0,match.index+match[0].length),rest]
+ }
+ return [intro,'']
+}
 function parseOne(raw){
  const h=household();h.source=raw;h.addresses=[]
  const request=raw.match(/(?:^|[\s,.;])(?:làm|viết|xin)\s+(?:cho\s+)?sớ\s+([^.;\n]+)/iu)
@@ -2446,9 +2461,11 @@ function parseOne(raw){
   h.notes='Yêu cầu sớ '+clean(request[1])+'. '
   raw=raw.replace(request[0],' ')
  }
- let s=numbers(raw).replace(/(?:địa chỉ thường trú|thường trú tại|địa chỉ hiện tại|đang cư trú tại|hiện ở|đang ở|đ\/c\s*:)/gi,'địa chỉ ').replace(/^\s*(?:nhà|gia đình)\s+(?:ông|bà|anh|chị)\s+/i,'').replace(/(\d{4})[,.]?\s+(?:ở|tại)\s+(?=số|ngõ|phố|đường|thôn|xã|phường|quận|huyện|tỉnh|thành phố)/gi,'$1 địa chỉ ').replace(/\r/g,'').replace(/(?:địa chỉ|nơi ở|trú tại|ngụ tại)\s*(?:là\s+)?(?:số\s*([123])\s*:|:)?/gi,(_,n)=>'|address|').replace(/(?:chính tiến|chánh tiến)\s*[:]?/gi,'|departed|').replace(/gia tiên\s*[:]?/gi,'|ancestors|').replace(/(?:nơi cúng|cúng tại)\s*[:]?/gi,'|place|').replace(/(?:ngày cúng|ngày lễ|cúng ngày)\s*[:]?/gi,'|date|').replace(/giờ cúng\s*[:]?/gi,'|hour|').replace(/ghi chú\s*[:]?/gi,'|notes|')
+ let s=numbers(raw).replace(/(?:địa chỉ thường trú|địa chỉ hiện tại|địa chỉ nhà(?: ở)?|đ\/c\s*:)/gi,'địa chỉ ').replace(/^\s*(?:nhà|gia đình)\s+(?:ông|bà|anh|chị)\s+/i,'').replace(/\r/g,'').replace(/(?:địa chỉ|nơi ở|đang cư trú tại|thường trú tại|cư trú tại|trú tại|ngụ tại)\s*(?:là\s+)?(?:số\s*([123])\s*:|:)?/gi,(_,n)=>'|address|').replace(/(?:chính tiến|chánh tiến)\s*[:]?/gi,'|departed|').replace(/gia tiên\s*[:]?/gi,'|ancestors|').replace(/(?:nơi cúng|cúng tại)\s*[:]?/gi,'|place|').replace(/(?:ngày cúng|ngày lễ|cúng ngày)\s*[:]?/gi,'|date|').replace(/giờ cúng\s*[:]?/gi,'|hour|').replace(/ghi chú\s*[:]?/gi,'|notes|')
  const a=s.split('|')
- h.members=people(a[0].replace(/\n/g,';'))
+ const [family,home]=splitHome(a[0])
+ h.members=people(family.replace(/\n/g,';'))
+ if(clean(home))h.addresses.push(address(home))
  for(let i=1;i<a.length;i+=2){
   const k=a[i],v=clean(a[i+1])
   if(!v)continue
@@ -2463,7 +2480,7 @@ function parseOne(raw){
  return h
 }
 function parseBatch(text){
- const s=text.normalize('NFC').replace(/\r/g,'').trim()
+ const s=text.normalize('NFC').replace(/\r/g,'').trim().replace(/\n\s*\n+(?=\s*(?:nhà ở|địa chỉ|nơi ở|nhà số|thường trú tại|cư trú tại)\s*[:\s])/giu,'\n')
  const parts=s.replace(/(?:^|[,. ;\n])(?:hộ(?: gia đình)?|gia đình)\s*(?:số |thứ )?(?:\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)(?!\p{L})\s*[:.,\-]?/giu,'\n\n').split(/\n\s*\n+/).map(v=>v.trim()).filter(Boolean)
  if(parts.length>10)throw Error('Tối đa 10 hộ một lần. Vui lòng chia nội dung thành nhiều lượt.')
  if(!parts.length)throw Error('Hãy nhập ít nhất một họ tên.')
@@ -3622,10 +3639,12 @@ function persist(k,x){try{localStorage.setItem(k,JSON.stringify(x));return true}
 const blank=()=>{const h=household();h.members=[{role:'Chủ hộ'}];return h}
 let db=retrieve(dbKey,[]),draft=retrieve(draftKey,{}),batch=draft.batch?.length?draft.batch:[blank()],raw=draft.raw||'',active=0,tab='members',view='entry',marked=new Set,selectedBook='Qu',filter='',previewKey='Qu',page=0,term='',cat='',recordGroup='',editorDirty=!!draft.dirty,reco,editing=draft.editing||'',pending=[],undo=[],redo=[]
 const current=()=>batch[active],nameOf=h=>h.label||h.members[0]?.name||'Hộ chưa đặt tên'
-function saveDraft(){persist(draftKey,{batch,raw,editing,dirty:editorDirty})}
-function snap(){return JSON.stringify({batch,active,editing,raw})}
+let parsedText=draft.parsed===false?'':batch.some(h=>h.source)?raw:''
+function needsParse(){return !!raw.trim()&&raw!==parsedText}
+function saveDraft(){persist(draftKey,{batch,raw,editing,dirty:editorDirty,parsed:!needsParse()})}
+function snap(){return JSON.stringify({batch,active,editing,raw,parsedText})}
 function remember(){undo.push(snap());if(undo.length>25)undo.shift();redo=[]}
-function restore(from,to){if(!from.length)return;to.push(snap());({batch,active,editing,raw}=JSON.parse(from.pop()));editorDirty=true;saveDraft();render()}
+function restore(from,to){if(!from.length)return;to.push(snap());({batch,active,editing,raw,parsedText}=JSON.parse(from.pop()));editorDirty=true;saveDraft();render()}
 let timer
 function notify(t){clearTimeout(timer);$('toast').textContent=t;$('toast').classList.add('show');timer=setTimeout(()=>$('toast').classList.remove('show'),4600)}
 function modal(title,body,foot='',wide=false){
@@ -3656,7 +3675,7 @@ function nav(){
 function dataMenu(){
  modal('Dữ liệu và thiết bị','<div class="menuLinks">'+(window.KSOffline?btn('offline','Cài đặt và ngoại tuyến','Download',''):'')+btn('import','Nhập hộ từ tệp','FileUp','')+btn('backup','Sao lưu sổ gia đình','Download','')+btn('phone','Mở trên điện thoại','Smartphone','')+btn('guide','Hướng dẫn sử dụng','CircleHelp','')+'</div><p class="privacy">'+(storeOK?'Bạn đã lưu '+db.length+' hộ trên trình duyệt này. Hãy sao lưu trước khi đổi máy hoặc xóa dữ liệu trình duyệt.':'Trình duyệt đang chặn lưu dữ liệu. Hãy tải bản sao trước khi đóng cửa sổ.')+'</p>')
 }
-function hero(title,sub){return '<div class="hero"><div class="sky"></div><div class="hero-text"><h1>'+title+'</h1><p>'+sub+'</p></div></div>'}
+function hero(title,sub,help=false){return '<div class="hero"><div class="sky"></div><div class="hero-text"><div class="headingLine"><h1>'+title+'</h1>'+(help?btn('help','Cách dùng','CircleHelp','howTo'):'')+'</div><p>'+sub+'</p></div></div>'}
 function render(){
  nav();term=term||'';if(view==='team')return Team.open()
  $('app').innerHTML=({entry:entryPage,records:recordsPage,templates:templatesPage,dict:dictPage})[view]()
@@ -3670,15 +3689,28 @@ function volumeUI(){
  $('mic').querySelector('b').textContent=reco?'Dừng nghe':'Nhấn để đọc'
  $('mic').querySelector('small').textContent=reco?'Đang nghe tiếng Việt…':'Đọc tên, năm sinh và địa chỉ'
  $('mic').querySelector('.micIcon').innerHTML=ic(reco?'Square':'Mic',34)
- $('char').textContent=raw.length.toLocaleString('vi-VN')+' / 30.000'
+ updateNext();$('char').textContent=raw.length.toLocaleString('vi-VN')+' / 30.000'
 }
 function syncHistory(){for(let a of ['undo','redo']){let b=document.querySelector('[data-act="'+a+'"]');if(b)b.disabled=!(a==='undo'?undo:redo).length}}
 function entryPage(){
  const wave=[3,8,15,11,6,9,15,6,20,31,16,11,24,9,16,8,21,37,53,35,24,14,31,21,12,22,13,17,8,11,4].map((n,j)=>'<i style="height:'+n+'px;--n:'+j+'"></i>').join('')
- return hero('Nhập hộ gia đình','Đọc hoặc gõ thông tin của tối đa 10 hộ mỗi lần.')+
+ return hero('Nhập hộ gia đình','Nhập nội dung → Kiểm tra → Chọn mẫu và in',true)+
  '<div class="workspace"><section class="capture"><button data-act="mic" type="button" id="mic"><span class="sound"><span class="wave">'+wave+'</span><span class="micIcon"></span><span class="wave">'+wave+'</span></span><span class="voiceLabel"><b>Nhấn để đọc</b><small></small></span></button>'+
- '<div class="captureText"><div class="row"><label for="raw">Nội dung</label>'+btn('photo','Nhập từ ảnh','','link')+btn('example','Dùng ví dụ','ClipboardPaste','link')+'</div><textarea id="raw" rows="6" maxlength="30000" placeholder="Nguyễn Văn Minh sinh năm 1990, vợ Trần Thị Lan sinh năm 1991. Địa chỉ số 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội."></textarea><div class="row editText"><small id="char"></small>'+btn('clear','Xóa','Trash2','muted')+'</div><div id="voiceChoices" class="ksBar" hidden></div><p class="voiceTip">Nói “xuống dòng”, “dấu phẩy” hoặc “hộ tiếp theo”. Kiểm tra lại trước khi tách.</p>'+btn('parse','Tách thông tin','ScanText','btn primary')+'</div></section>'+
+ '<div class="captureText"><div class="row"><label for="raw">Nội dung</label>'+btn('photo','Nhập từ ảnh','','link')+btn('example','Dùng ví dụ','ClipboardPaste','link')+'</div><textarea id="raw" rows="6" maxlength="30000" placeholder="Nguyễn Văn Minh sinh năm 1990, vợ Trần Thị Lan sinh năm 1991. Địa chỉ số 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội."></textarea><div class="row editText"><small id="char"></small>'+btn('clear','Xóa','Trash2','muted')+'</div><div id="voiceChoices" class="ksBar" hidden></div><p class="voiceTip">Đọc tên, năm sinh rồi nói “nhà ở số…” hoặc “địa chỉ…”. Nói “hộ tiếp theo” để đổi hộ.</p>'+btn('parse','Tách thông tin','ScanText','btn primary')+'</div></section>'+
  '<div id="review">'+review()+'</div></div>'
+}
+function nextSteps(){
+ const count=batch.filter(h=>h.checked).length
+ if(needsParse())return '<div>'+ic('Info')+'<span>Nội dung chưa tách</span></div>'+btn('reviewRaw','Tách để kiểm tra','ScanText','btn primary')
+ const ready=batch.some(h=>h.checked&&h.members[0]?.name?.trim())
+ const save=btn('save',editing?'Lưu thay đổi':batch.length>1?'Lưu '+count+' hộ':'Lưu hộ','Save','btn '+(ready?'outline':'primary'),'',!count||!ready)
+ return '<div class="localNote">'+ic('ShieldCheck',18)+'<span>'+(storeOK?'Chỉ lưu trên thiết bị này':'Chưa thể lưu trên thiết bị')+'</span></div><div class="nextBtns">'+save+(ready?btn('savePrint','Lưu và chọn mẫu','ScrollText','btn primary'):'')+'</div>'
+}
+function updateNext(){
+ const el=$('nextSteps')
+ if(!el)return
+ const markup=nextSteps()
+ if(el._last!==markup){el.innerHTML=markup;el._last=markup}
 }
 function review(){
  let multi=batch.length>1,h=current(),count=batch.filter(v=>v.checked).length
@@ -3686,7 +3718,7 @@ function review(){
  '<section class="editor"><div class="row reviewHead"><h2>'+(editing?'Chỉnh sửa hồ sơ':multi?'Hồ sơ hộ '+(active+1):'Hồ sơ gia đình')+'</h2><div class="actions">'+btn('undo','','Undo2','icon','Hoàn tác',!undo.length)+btn('redo','','Redo2','icon','Làm lại',!redo.length)+btn('new','Nhập mới','Plus','muted','Nhập mới')+'</div></div>'+
  '<div class="tabs">'+tabs.map(([t,n,i])=>{let c=Array.isArray(h[t])?h[t].filter(v=>v.name||addrText(v)).length:0
  return btn('tab:'+t,'<span>'+n+(c?' ('+c+')':'')+'</span>',i,t===tab?'on':'')}).join('')+'</div><div id="fields">'+fields()+'</div>'+
- '<div class="savebar"><div>'+ic('ShieldCheck',19)+'<span>'+(storeOK?'Chỉ lưu trên thiết bị này':'Chưa thể lưu trên thiết bị')+'</span></div>'+btn('save',editing?'Lưu thay đổi':multi?'Lưu '+count+' hộ':'Lưu hộ','Save','btn primary','',!count)+'</div></section>'+
+ '<div id="nextSteps" class="savebar">'+nextSteps()+'</div></section>'+
  '<div class="hint">'+ic('Info',17)+'<span>Trước khi lưu, hãy soát lại họ tên, giới tính, chữ Hán Nôm và địa chỉ.</span></div>'
 }
 const escapeAttr=html
@@ -3701,7 +3733,9 @@ function fields(){
  h.offerings??=[];h.sutras??=[]
  const add=(t,icon='Plus')=>btn('add',t,icon,'link add')
  if(tab==='members'){
-  return '<div class="family"><div class="thead member"><span>Số</span><span>Xưng hô</span><span>Họ và tên</span><span>Giới tính</span><span>Năm sinh</span><span>Tuổi mụ / Can chi</span></div>'+
+  const locations=h.addresses.map(addrText).filter(Boolean)
+  const summary=locations.length?'<button type="button" data-act="showAddress" class="homePreview">'+ic('MapPin',18)+'<span><strong>Địa chỉ</strong> '+locations.map(html).join('<br>')+'</span><b>Sửa</b></button>':''
+  return summary+'<div class="family"><div class="thead member"><span>Số</span><span>Xưng hô</span><span>Họ và tên</span><span>Giới tính</span><span>Năm sinh</span><span>Tuổi mụ / Can chi</span></div>'+
    h.members.map((m,i)=>{
     const p='members.'+i+'.',f=(k,l,ph='',a=null,num=false)=>field(p+k,l,ph,a,num)
     return '<div class="member person"><span class="sn">'+(i+1)+'</span>'+f('role','Xưng hô','',i===0?['Chủ hộ']:['',...Object.values(roleNames).filter((v,n,a)=>a.indexOf(v)===n&&v!=='Chủ hộ')])+
@@ -3737,7 +3771,7 @@ function age(m){
  return m.year>1500&&m.year<=y?'<b>'+(y-m.year+1)+'</b> / '+lunar(m.year):'—'
 }
 function reviewAgain(){ $('review').innerHTML=review();scrollSave() }
-function begin(h){if(reco)stopVoice();editing=h?.id||'';batch=[h?structuredClone(h):blank()];active=0;batch[0].checked=true;raw='';editorDirty=false;tab='members';undo=[];redo=[];saveDraft();go('entry')}
+function begin(h){if(reco)stopVoice();editing=h?.id||'';batch=[h?structuredClone(h):blank()];active=0;batch[0].checked=true;raw=parsedText='';editorDirty=false;tab='members';undo=[];redo=[];saveDraft();go('entry')}
 function go(v){if(v!=='templates'){jobs=[];activeJob=null;onlyFav=false}if(v==='records'){statusFilter='';dayFilter=''}if(reco&&v!=='entry')stopVoice();view=v;term='';page=0;cat='';recordGroup='';filter='';document.body.classList.remove('menuOpen');render();window.scrollTo(0,0)}
 
 function search(ph){return '<label class="search">'+ic('Search')+'<input id="query" type="search" aria-label="Tìm" placeholder="'+ph+'" value="'+html(term)+'"></label>'}
@@ -3749,10 +3783,12 @@ function backupDue(k){
 }
 function recordsPage(){
  let groups=[...new Set(db.map(h=>h.group).filter(Boolean))]
- return hero('Sổ gia đình','Chọn các hộ cần viết sớ rồi tìm mẫu phù hợp.')+(db.length&&backupDue('local')?'<div class="ksLine ksWarn">Đã đến kỳ sao lưu. Hãy cất bản sao ở nơi riêng tư.'+btn('backup','Sao lưu ngay','Download','btn outline')+'</div>':'')+progressTools()+cardList(search('Tìm theo tên, địa chỉ, nhóm…')+select('groupSelect',[['','Tất cả nhóm'],...groups.map(g=>[g,g])],recordGroup,'Nhóm')+btn('new','Thêm hộ','Plus','btn primary'))
+ return hero('Sổ gia đình','Chọn Viết sớ bên cạnh tên hộ hoặc đánh dấu nhiều hộ rồi chọn mẫu.',true)+(db.length&&backupDue('local')?'<div class="ksLine ksWarn">Đã đến kỳ sao lưu. Hãy cất bản sao ở nơi riêng tư.'+btn('backup','Sao lưu ngay','Download','btn outline')+'</div>':'')+progressTools()+cardList(search('Tìm theo tên, địa chỉ, nhóm…')+select('groupSelect',[['','Tất cả nhóm'],...groups.map(g=>[g,g])],recordGroup,'Nhóm')+btn('new','Thêm hộ','Plus','btn primary'))
 }
 function templatesPage(){
- return hero('Mẫu sớ','Tìm trong 750 mẫu Quốc Ngữ, Nho và Song Ngữ.')+templateTools()+queueBar()+cardList(search('Tìm tên mẫu hoặc trang tính…')+select('book',[['','Ba phiên bản'],...Object.entries(books)],filter,'Phiên bản')+btn('go:records','Chọn hộ','UsersRound','btn pale'))
+ const picked=db.filter(h=>marked.has(h.id))
+ const who=picked.length===1?nameOf(picked[0]):picked.length+' hộ'
+ return hero('Mẫu sớ',picked.length?'Đang viết cho <b>'+html(who.length>27?who.slice(0,26)+'…':who)+'</b>.': 'Chọn hộ trước khi viết sớ.',true)+templateTools()+queueBar()+cardList(search('Tìm mẫu, ví dụ Thổ Công…')+select('book',[['','Ba phiên bản'],...Object.entries(books)],filter,'Phiên bản')+btn('go:records','Chọn hộ','UsersRound','btn pale'))
 }
 function dictPage(){
  return hero('Từ điển Hán Nôm','Tra 34.132 mục từ theo chữ Quốc ngữ hoặc Hán Nôm.')+'<div class="ksBar">'+btn('personal','Từ điển cá nhân','','btn pale')+'</div>'+cardList(search('Gõ chữ Quốc ngữ hoặc Hán Nôm…')+select('cat',[['','Tất cả nhóm từ'],...Dict.cats.map((c,i)=>[i,c])],cat,'Nhóm từ'))
@@ -3774,8 +3810,8 @@ function listResults(){
  }else if(view==='templates'){
   const res=forms.filter(v=>(!onlyFav||favorites.has(v.n))&&(!filter||v.k===filter)&&fold([v.n,v.s,v.t,books[v.k]].join(' ')).includes(q)).sort((a,b)=>Number(b.t==='Thổ Công')-Number(a.t==='Thổ Công'))
   n=res.length
-  s='<div class="row picked"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span><small>Ảnh minh họa</small></div><div class="gallery">'+res.slice(start,start+size).map(v=>'<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>').join('')+'</div>'
-  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.2.0').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
+  s='<div class="row picked"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span><small>Ảnh minh họa</small></div><div class="gallery">'+res.slice(start,start+size).map(v=>'<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+(marked.size>0&&marked.size<=10?btn('write:'+v.n,'Viết sớ','ScrollText','btn pale directWrite'):'')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>').join('')+'</div>'
+  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.2.1').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
  }else{
   const needle=q.replace(/\s/g,''),res=[],top=[]
   for(let r of Dict.words){
@@ -3793,14 +3829,15 @@ function listResults(){
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},60000)}
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.2.0')
+ await script('xem.js?v=2.2.1')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'" src="data:image/png;base64,'+png+'">').join('')+'</div>'+
  (picked.length?'<p><b>Xuất '+picked.length+' hộ</b> / '+html(picked.map(nameOf).join(', '))+'</p><p>Mỗi hộ in trên một tờ. Bạn có thể tải cả sổ Excel nếu muốn chỉnh sửa.</p>':'<p>Chọn hộ trong Sổ gia đình trước khi xuất tệp viết sớ.</p>'),btn('close','Đóng','','btn pale')+(picked.length?btn('export:'+n,'Tải sổ Excel','FileDown','btn outline')+btn('proof:'+n,'Xem sớ và in','','btn primary'):btn('selectHouse','Chọn hộ','UsersRound','btn primary')),true)
 }
 function keyOf(h){let p=h.members[0];return fold((p?.name||'')+' '+(p?.year||'')+' '+addrText(h.addresses[0]))}
-function commit(){
+function commit(compose=false){
+ if(needsParse())return parse()
  if(reco)stopVoice()
  const keep=batch.filter(h=>h.checked)
  if(!keep.length)return notify('Chọn ít nhất một hộ.')
@@ -3814,8 +3851,10 @@ function commit(){
   let next=[...saved,...db.filter(h=>h.id!==editing)]
   if(!persist(dbKey,next))return
   db=next;marked=new Set(saved.map(h=>h.id))
-  batch=[blank()];raw='';active=0;tab='members';editorDirty=false;editing='';undo=[];redo=[];saveDraft()
-  go('records');notify('Đã lưu '+saved.length+' hộ. Bạn có thể chọn mẫu sớ.')
+  batch=[blank()];raw=parsedText='';active=0;tab='members';editorDirty=false;editing='';undo=[];redo=[];saveDraft()
+  if(compose){basket.clear();onlyFav=false;jobs=[];activeJob=null;go('templates')}
+  else go('records')
+  notify('Đã lưu '+saved.length+' hộ. '+(compose?'Bấm Viết sớ dưới mẫu cần dùng.':'Bạn có thể chọn mẫu sớ.'))
  }
  if(duplicate)return ask('Có hộ trùng thông tin','Đã có chủ hộ trùng họ tên, năm sinh và địa chỉ. Bạn vẫn muốn lưu bản riêng?',finish,'Vẫn lưu')
  finish()
@@ -3824,9 +3863,9 @@ function parse(){
  if(reco)stopVoice()
  let next=parseBatch(raw)
  const use=()=>{remember()
- raw=normalizeNames(raw,next)
+ raw=normalizeNames(raw,next);parsedText=raw
  $('raw').value=raw;volumeUI()
- batch=next;editing='';active=0;tab='members';editorDirty=true;saveDraft();reviewAgain();if(innerWidth<=1070||$('review').getBoundingClientRect().top<0)$('review').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});notify('Đã tách '+batch.length+' hộ. Hãy soát lại trước khi lưu.')}
+ batch=next;editing='';active=0;tab='members';editorDirty=true;saveDraft();reviewAgain();if(innerWidth<=1070||$('review').getBoundingClientRect().top<0)$('review').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});notify(batch.length===1?'Đã tách '+current().members.length+' người · '+current().addresses.filter(a=>addrText(a)).length+' địa chỉ. Hãy kiểm tra rồi lưu hộ.':'Đã tách '+batch.length+' hộ. Hãy soát lại trước khi lưu.')}
  if(editorDirty||editing)ask('Tách lại thông tin?','Thao tác này thay thế phần đang chỉnh sửa và tạo hộ mới. Các hộ đã lưu vẫn được giữ nguyên.',use,'Tách lại')
  else use()
 }
@@ -3908,10 +3947,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.2.0')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.2.1')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.2.0'),script('decoder.js?v=2.2.0')])
+    await Promise.all([script('encoder.js?v=2.2.1'),script('decoder.js?v=2.2.1')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4101,8 +4140,26 @@ $('importFile').onchange=async e=>{
  }catch(e){$('modal').close();notify('Không đọc được tệp. '+e.message)}
 }
 
+const GUIDE_EXAMPLE='Nguyễn Văn Minh sinh năm 1990, vợ Trần Thị Lan sinh năm 1991. Nhà ở số 7, ngõ 12, đường Hoa Sen, Hà Nội.'
 function guide(){
- modal('Cách sử dụng · '+document.querySelector('meta[name=application-version]').content, '<div class="guide"><h3>1. Nhập nhanh</h3><p>Trong hồ sơ, mở Tiến mã hoặc Tụng kinh để thêm từng dòng. Mở Hán Nôm để xác nhận tên dùng cho bản in và PDF. Excel dùng từ điển riêng.</p><p>Bấm Nhấn để đọc hoặc gõ tên, năm sinh, giới tính và địa chỉ. Ngăn cách các hộ bằng một dòng trống hoặc nói “Hộ một”, “Hộ hai”. Tối đa 10 hộ mỗi lần.</p><blockquote>Chủ hộ Nguyễn Văn Minh 1990, vợ Trần Thị Lan 1991. Địa chỉ 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội. Nơi cúng Tự xứ. Ngày cúng 15/01/2026. Giờ cúng Thìn.</blockquote><p>Thêm mục bằng từ khóa “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990” hoặc “Chính tiến con cúng cha, Nguyễn Văn Bình, nam, tuần cúng 49 ngày”. Nếu thiếu năm sinh hãy tách mỗi người bằng dấu chấm phẩy. Nên đọc rõ từng giới tính, đơn vị hành chính và kiểm tra lại.</p><h3>2. Kiểm tra và lưu</h3><p>Bấm Tách thông tin, chọn hộ và sửa trực tiếp từng ô. Giới tính, địa danh và chữ Hán Nôm là gợi ý theo quy tắc và từ điển cũ. Ô vuông là chữ chưa tra được. Bản in tính theo công thức của sổ gốc. Tuổi mụ được ước tính theo năm cúng hoặc năm hiện tại. Ngày cúng nhập theo âm lịch.</p><h3>3. Chọn mẫu viết sớ</h3><p>Chọn các hộ trong Sổ gia đình. Để in nhiều mẫu hoặc trên 10 hộ, tích Chọn dưới từng mẫu rồi bấm Lập lô. Sau khi nhận giấy, cập nhật tiến độ trong Sổ gia đình. Chọn Xem sớ và in, bổ sung thông tin cúng nếu thiếu rồi soát từng trang. Bấm Tải PDF hoặc In sớ. Mỗi hộ dùng một tờ. Với Thổ Công và Cầu An Bản Mệnh, chọn A3S ngang 470 × 300 mm và in một mặt. Muốn chỉnh sửa bằng Excel, bấm Tải sổ Excel và đổi số hộ tại ô B1 trang Chọn.</p><h3>Quyền riêng tư</h3><p>Sổ cá nhân lưu tại trình duyệt. Chỉ hồ sơ bạn chủ động gửi vào Nhóm mới đồng bộ qua Cloudflare. Sao lưu trước khi đổi máy, đổi đường dẫn hay xóa dữ liệu duyệt web. Dịch vụ đọc tiếng Việt của trình duyệt hoặc bàn phím có thể xử lý âm thanh qua mạng. Dùng bàn phím thường nếu muốn tránh truyền giọng nói.</p></div>',btn('close','Đã hiểu','Check','btn primary'))
+ const demo=!raw.trim()&&!editorDirty&&!editing&&!reco
+ const steps=[
+  ['Nhập cả hộ trong một đoạn','Gõ, dán, nhấn mic hoặc chọn <b>Nhập từ ảnh</b>. Thử câu sau.'],
+  ['Bấm Tách thông tin','Ví dụ trên cho <b>1 hộ, 2 người và 1 địa chỉ</b>. Mỗi người nằm trên một dòng trong Gia quyến. Kiểm tra họ tên, giới tính, năm sinh và Hán Nôm. Bấm <b>Sửa</b> cạnh địa chỉ để chỉnh lại.'],
+  ['Lưu hộ hoặc viết sớ ngay','Bấm <b>Lưu và chọn mẫu</b> để viết tiếp. Nếu chỉ muốn cất hồ sơ, bấm <b>Lưu hộ</b>. Lần sau vào <b>Sổ gia đình</b> và bấm <b>Viết sớ</b> cạnh tên hộ.'],
+  ['Chọn mẫu, xem và in','Tìm tên mẫu, ví dụ <b>Thổ Công</b>. Bấm <b>Viết sớ</b> dưới mẫu phù hợp. Bổ sung ngày âm, giờ và nơi cúng nếu được hỏi. Soát bản đã điền rồi chọn <b>Tải PDF</b> hoặc <b>In sớ</b>. Chọn đúng khổ giấy và tỷ lệ 100%.']
+ ]
+ const topics=[
+  ['Địa chỉ bị tách thành tên người','Đặt “nhà ở” hoặc “địa chỉ” ngay trước số nhà. Ví dụ “nhà ở số 7 ngách 12 trên 45, đường Hoa Sen, Hà Nội”. Kiểm tra lại cách ghi 12/45. Sau khi sửa Nội dung, bấm Tách thông tin lần nữa. Việc tách lại thay thế các ô đã sửa trong bản nháp.'],
+  ['Tôi muốn nhập từng ô','Để trống Nội dung. Gõ tên chủ hộ ở Gia quyến, chọn Thêm thành viên rồi mở Địa chỉ. Các mục Gia tiên, Chính tiến, Tiến mã và Tụng kinh chỉ điền khi cần. Trong Hán Nôm, kiểm tra chữ gợi ý và sửa các ô vuông.'],
+  ['Nhập nhiều hộ hoặc nhiều mẫu','Mỗi hộ cách nhau một dòng trống hoặc nói “hộ tiếp theo”. Tối đa 10 hộ mỗi lượt nhập. Trong Sổ gia đình, đánh dấu các hộ, bấm Chọn mẫu sớ, tích các mẫu rồi bấm Lập lô. Soát từng lô theo khổ giấy.'],
+  ['Đọc từ ảnh và giọng nói','Chọn ảnh, khoanh vùng rồi bấm Đọc vùng đã chọn. Soát tên, dấu và năm sinh trước khi bấm Thêm vào nội dung. Chỉ chọn Mỗi dòng là một hộ riêng nếu các dòng thuộc các hộ khác nhau. Có thể nói “dấu phẩy” hoặc “xuống dòng”. Giọng nói có thể dùng mạng của nhà cung cấp trình duyệt.'],
+  ['Ngày lễ, gia tiên và Excel','Trong Thông tin cúng, chọn ngày dương để đổi sang âm lịch hoặc điền ngày âm và kiểm tra tháng nhuận. Ví dụ “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990”. Để tải Excel, bấm vào ảnh mẫu rồi chọn Tải sổ Excel. Excel dùng từ điển riêng.'],
+  ['Dùng chung với nhóm','Lưu hộ cá nhân trước. Vào Nhóm để tạo sổ hoặc tham gia bằng mã mời. Chủ sổ tạo đợt lễ. Người nhập chọn hộ gửi soát, người soát duyệt, bàn in nhận lô. Chỉ xác nhận đã in hoặc đã giao khi đã kiểm tra thực tế. Giữ kín mã cá nhân.'],
+  ['Sao lưu và dùng khi mất mạng','Sổ cá nhân nằm trên thiết bị. Mở Dữ liệu → Sao lưu sổ gia đình. Sổ nhóm sao lưu riêng trong Quản lý nhóm. Trên website, chọn Dữ liệu → Cài đặt và ngoại tuyến rồi tải gói in khi còn mạng. Cần kết nối để duyệt và nhận lô nhóm.']
+ ]
+ const content=steps.map(([title,body],i)=>'<section><span>'+(i+1)+'</span><div><h3>'+title+'</h3><p>'+body+'</p>'+(i===0?'<blockquote>'+GUIDE_EXAMPLE+'</blockquote>':'')+'</div></section>').join('')+topics.map(([title,body])=>'<details><summary>'+title+'</summary><p>'+body+'</p></details>').join('')
+ modal('Cách dùng Kính Sớ · '+document.querySelector('meta[name=application-version]').content,'<div class="quickGuide">'+content+'</div>',btn('close','Đóng','','btn pale')+btn('tryGuide',demo?'Thử ví dụ':'Về nhập nhanh','Mic','btn primary'))
 }
 function phone(){
  const url=location.origin+location.pathname
@@ -4164,7 +4221,13 @@ async function action(a,b){
   remember();raw=next;$('raw').value=raw;$('modal').close();volumeUI();syncHistory();saveDraft();$('raw').focus();break}
  case 'menu':dataMenu();break
  case 'offline':window.KSOffline?.open();break
- case 'guide':guide();break
+ case 'help':case 'guide':guide();break
+ case 'tryGuide':{
+  $('modal').close()
+  if(view!=='entry')go('entry')
+  if(!raw.trim()&&!editing&&!editorDirty&&!reco){remember();raw=GUIDE_EXAMPLE;$('raw').value=raw;saveDraft();syncHistory();volumeUI()}
+  $('raw').focus();break
+ }
  case 'phone':phone();break
  case 'go':go(b);break
  case 'close':$('modal').close();break
@@ -4184,7 +4247,10 @@ async function action(a,b){
 
  case 'focusRaw':$('modal').close();$('raw').focus();break
  case 'save':commit();break
+ case 'savePrint':commit(true);break
+ case 'reviewRaw':parse();break
  case 'show':active=j;reviewAgain();break
+ case 'showAddress':tab='addresses';reviewAgain();break
  case 'tab':tab=b;reviewAgain();break
  case 'add':case 'remove':case 'head':{
   const list=h[tab],cap={members:50,addresses:3,departed:4,ancestors:50,offerings:30,sutras:10}[tab]
@@ -4208,6 +4274,7 @@ async function action(a,b){
  case 'selectHouse':$('modal').close();go('records');break
  case 'prev':case 'next':page+=a==='prev'?-1:1;listResults();window.scrollTo(0,0);break
  case 'preview':await preview(b);break
+ case 'write':await action('proof',b);break
  case 'copy':{
   let txt=decodeURIComponent(b)
   try{await navigator.clipboard.writeText(txt);notify('Đã sao chép '+txt)}catch{modal('Sao chép chữ','<input id="toCopy" readonly value="'+html(txt)+'">');$('toCopy').select()}
@@ -4267,6 +4334,7 @@ document.addEventListener('input',e=>{
    if(last==='name'&&obj.han){delete obj.han;notify('Đã đổi tên. Hãy xác nhận lại chữ Hán Nôm.')}
    if($('age'+i)){$('age'+i).innerHTML=age(obj);$('han'+i).textContent=obj.han||toHan(obj.name)}
    if(last==='gender')obj.guessed=false
+   if(last==='name')updateNext()
   }
   editorDirty=true;saveDraft()
  }
@@ -4327,6 +4395,7 @@ function selectionBar(list){
  return '<div class="ksSummary"><small>'+summary+'</small><div class="ksBar">'+btn('chooseAll','Chọn cả '+list.length+' hộ đang lọc','','link','',!list.length)+(marked.size?select('setMany',[['','Cập nhật '+marked.size+' hộ'],...states.map(s=>[s,s])],'','Đổi tiến độ các hộ đã chọn'):'')+'</div></div>'
 }
 function queueBar(){
+ if(!basket.size)return '<div id="queueBar" hidden></div>'
  return '<div class="ksBar" id="queueBar">'+btn('queue',(jobs.length?'Xem lô · ':'Lập lô · ')+basket.size+' mẫu × '+marked.size+' hộ','','btn primary','',!basket.size||!marked.size)+(basket.size?btn('clearForms','Bỏ chọn mẫu','','link'):'')+'</div>'
 }
 function buildJobs(){
@@ -4429,7 +4498,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.2.0",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.2.1",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{

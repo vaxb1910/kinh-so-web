@@ -389,3 +389,45 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
 #ocrCompare [aria-pressed=true]{background:var(--mint);border-color:var(--accent)}
 #ocrCompare .ksWarn{color:#84380a}
 #ocrCompare:not(:empty){margin:8px 0 16px;max-height:42vh}
+
+.homePreview{display:flex;width:100%;text-align:left;align-items:center;gap:10px;padding:12px 18px;background:#eef7f3;border-block:1px solid #d7e8de;color:#23483d;font-size:14px;line-height:1.55}
+.homePreview:hover{background:#e0f1e8}
+.homePreview span{flex:1;overflow-wrap:anywhere;min-width:0}
+.homePreview strong{margin-right:6px}
+.homePreview b{color:#006449;font-weight:600}
+.homePreview svg{flex:none;color:#006449}
+@media(max-width:680px){.homePreview{padding:10px 14px;align-items:start}.homePreview strong{display:block}.homePreview svg{margin-top:2px}}
+
+.homePreview,.homePreview span{white-space:normal}
+.headingLine{display:flex;align-items:center;gap:16px}
+.howTo{gap:6px;border:1px solid #aac6ba;color:#086651;background:var(--surface);padding:7px 12px;font-size:14px;border-radius:20px;font-weight:600}
+.howTo:hover{background:var(--mint)}
+.nextBtns{margin-left:auto;gap:10px}
+.savebar .nextBtns .btn{padding-inline:15px}
+.directWrite{width:100%;margin-top:6px;color:var(--accent);border-color:#9dc5b6}
+.quickGuide section{display:flex;gap:14px;padding-bottom:18px;line-height:1.6}
+.quickGuide section>span{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--mint);color:#085840;font-weight:600}
+.quickGuide h3{color:var(--ink);margin:1px 0 5px;font-size:17px}
+.quickGuide blockquote{margin:10px 0 0;padding:10px 14px;border-left:3px solid var(--accent);background:#f1f7f2}
+.quickGuide details{border-top:1px solid var(--line);padding:12px 0}
+.quickGuide summary{cursor:pointer;font-weight:600;color:var(--accent)}
+.quickGuide details p{padding-top:8px}
+@media(max-width:800px){
+ .headingLine{gap:10px}.howTo{font-size:13px;padding:7px 9px}
+ .quickGuide section{gap:9px;font-size:14px}
+}
+@media(max-width:680px){
+ .hero:has(.howTo) .hero-text{width:100%}
+ .hero:has(.howTo) .sky{opacity:.3}
+ .hero:has(.howTo) .hero-text p{max-width:100%}
+ .headingLine{justify-content:space-between}
+ .savebar:has(.nextBtns button+button) .localNote{display:none}
+ .savebar .nextBtns:has(button+button){width:100%;justify-content:space-between;gap:6px}
+ .savebar .nextBtns .btn{padding-inline:10px;min-height:44px}
+ .savebar>div:first-child{white-space:normal}
+}
+@media(max-width:390px){
+ .headingLine h1{font-size:22px}.howTo{font-size:12px;min-height:40px}
+ .howTo svg,.nextBtns svg,.savebar>div:first-child svg{display:none}
+ .savebar .nextBtns .btn{font-size:13px}
+}
