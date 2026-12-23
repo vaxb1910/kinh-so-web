@@ -3148,7 +3148,7 @@ const SoPrint=(()=>{
     if(form.paper!==f.paper)throw Error('Chọn cùng khổ giấy cho mỗi phần in.')
     const m=await load(form.k),images=await artImages(m,m.layout[form.s])
     if(!alive())return
-    selected.forEach((h,i)=>pages.push({...layout(m,form,calculate(m,h),images)[0],i,form}))
+    selected.forEach((h,i)=>{if(!job?.team||job.codes[i]===form.n)pages.push({...layout(m,form,calculate(m,h),images)[0],i,form})})
    }
    pages.sort((a,b)=>a.i-b.i)
    pages.forEach((p,j)=>p.j=j)
@@ -3159,7 +3159,7 @@ const SoPrint=(()=>{
     '<div class="sheetView"><canvas role="img" id="proofCanvas"></canvas></div><div class="proofBar"><div class="proofSteps">'+
     (pages.length>1?'<button type="button" class="btn pale" id="proofPrev" aria-label="Trang trước">‹</button><span id="proofIndex" aria-live="polite"></span><button type="button" class="btn pale" id="proofNext" aria-label="Trang sau">›</button>':'<span id="proofIndex"></span>')+
     '</div><label>Độ nét <select id="proofDpi"><option value="225">225 dpi</option><option value="300">300 dpi</option></select></label><button id="zoomSheet" class="btn pale" type="button">Phóng to</button></div><p id="proofHint" role="status"></p>',
-    (job?btn('returnJobs','Danh sách lô','','btn pale'):'')+'<button type="button" class="btn outline" id="savePDF">'+ic('FileDown')+'Tải PDF</button><button type="button" class="btn primary" id="sendPrint">In sớ</button>',true)
+    (job&&!job.team?btn('returnJobs','Danh sách lô','','btn pale'):'')+'<button type="button" class="btn outline" id="savePDF">'+ic('FileDown')+'Tải PDF</button><button type="button" class="btn primary" id="sendPrint">In sớ</button>',true)
    d.classList.add('proof')
    const canvas=$('proofCanvas'),hint=$('proofHint'),save=$('savePDF'),send=$('sendPrint')
    const quality=$('proofDpi')
@@ -3194,10 +3194,11 @@ const SoPrint=(()=>{
     try{
      const images=await encode(pages,i=>{hint.textContent='Đang tạo trang '+i+' / '+pages.length+'…';return active()},Number(quality.value))
      if(!images||!active())return
+     if(job?.team){await job.issue();if(!active())return}
      if(printing)await print(images,pages[0])
-     else download(pdf(images),'KinhSo-'+(job?'Lo-'+(jobs.indexOf(job)+1)+'-'+f.paper:f.n)+'-'+Date.now()+'.pdf')
+     else download(pdf(images),'KinhSo-'+(job?.team?'Nhom-'+f.paper:job?'Lo-'+(jobs.indexOf(job)+1)+'-'+f.paper:f.n)+'-'+Date.now()+'.pdf')
      if(job)job.done=printing?'Đã mở hộp thoại in':'Đã tạo PDF'
-     logOutput(pages,selected,printing?'Mở hộp thoại in':'Tạo PDF')
+     if(!job?.team)logOutput(pages,selected,printing?'Mở hộp thoại in':'Tạo PDF')
      hint.textContent=(printing?'Đã mở hộp thoại in. ':'Đã tạo PDF. ')+help
     }catch(e){if(active())hint.textContent=e.message+(quality.value==='300'?' Thử chọn 225 dpi để giảm bộ nhớ.':'');else notify(e.message)}
     finally{busy=quality.disabled=save.disabled=send.disabled=false}
@@ -3213,6 +3214,319 @@ const SoPrint=(()=>{
 
 
 ;
+'use strict'
+const Team=(()=>{
+ const url='https://kinhso-team-vaxb1910.checkin-license-server.workers.dev',key='kinhso.team.v2',uid=()=>crypto.randomUUID()
+ const roles={owner:'Chủ sổ',entry:'Nhập liệu',review:'Soát sớ',print:'In',give:'Trả sớ'}
+ const states={wait:'Chờ soát',back:'Cần bổ sung',approved:'Đã duyệt',cancel:'Đã hủy',ready:'Chờ in',locked:'Đang in',fail:'In lỗi',done:'Đã in',given:'Đã nhận'}
+ let auth,s,event,q=[],busy=false,query='',warning='',save,chosen=new Set()
+ const me=()=>s.members.find(m=>m.id===s.me),can=r=>me().roles.includes('owner')||me().roles.includes(r)
+ const button=(a,label,v='',primary=false)=>'<button type="button" class="btn '+(primary?'primary':'outline')+'" data-team="'+html(a)+'" data-v="'+html(v)+'">'+html(label)+'</button>'
+ const line=x=>'<div class="ksLine">'+x+'</div>',box=x=>'<section class="ksBox">'+x+'</section>'
+ const input=(id,label,value='',type='text')=>'<label>'+html(label)+'<input autocomplete="off" type="'+type+'" id="ks'+id+'" value="'+html(value)+'"></label>'
+ const val=k=>$('ks'+k).value.trim(),check=(k,label,on=false)=>'<label class="ksLine"><input type="checkbox" id="ks'+html(k)+'" '+(on?'checked':'')+'>'+html(label)+'</label>'
+ const form=n=>forms.find(f=>f.n===n),title=n=>{const f=form(n);return f?n+' · '+f.t+' · '+f.paper:'Mẫu không hỗ trợ'}
+ function dialog(name,content,callback,label='Lưu',wide=false){
+  modal(name,'<div class="ksForm">'+content+'<p role="alert" id="ksError"></p></div>',callback?button('save',label,'',true):'',wide)
+  save=callback
+ }
+ function need(ok,msg='Vui lòng điền đủ thông tin.'){if(!ok)throw Error(msg)}
+ async function api(op,d={},id=uid(),a=auth){
+  const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...a,id,op,d}),signal:AbortSignal.timeout(20000)})
+  const data=await res.json()
+  if(!res.ok){const e=Error(data.error||'Không thể đồng bộ.');e.denied=res.status===400;throw e}
+  return data
+ }
+ async function queue(mode,items=[]){
+  const a=auth
+  return new Promise((resolve,reject)=>{
+   const r=indexedDB.open('kinhso.team.2',1)
+   r.onupgradeneeded=()=>r.result.createObjectStore('pending',{keyPath:'id'})
+   r.onerror=()=>reject(r.error)
+   r.onsuccess=()=>{
+    const db=r.result,tr=db.transaction('pending','readwrite'),store=tr.objectStore('pending')
+    for(const x of items)if(mode==='add')store.put({...x,room:a.room,member:s.me});else store.delete(x.id)
+    const read=store.getAll()
+    tr.oncomplete=()=>{db.close();resolve(read.result.filter(x=>x.room===a.room&&x.member===s.me))}
+    tr.onabort=()=>reject(tr.error)
+   }
+  })
+ }
+ async function sync(force=false){
+  if(!auth)return
+  force=force||!!warning
+  warning=''
+  try{
+   if(s)q=await queue()
+   for(const x of q){
+    try{await api(x.op,x.d,x.id);await queue('del',[x])}
+    catch(e){if(!e.denied)throw e;warning='Cần soát xung đột hoặc kiểm tra quyền. '+e.message}
+   }
+   const next=await api('read',{version:s?.version})
+   if(!next.same){s=next;q=await queue();force=true}
+   else s.now=next.now
+  }catch(e){
+   warning=e.denied?e.message:'Chưa đồng bộ. Kiểm tra kết nối và thử lại.'
+   if(e.denied){s=null;q=[];event=null}
+   force=true
+  }
+  if(view==='team'&&(force||q.length||warning))draw()
+ }
+ async function enqueue(items){
+  q=await queue('add',items.map(x=>({...x,id:uid()})))
+  $('modal').close();draw();await sync(true)
+ }
+ function draw(){
+  const top=hero(s?html(s.name):'Làm việc nhóm',s?html(me().name)+' · '+me().roles.map(r=>roles[r]).join(' / '):'Dùng chung phiếu theo đợt lễ. Sổ cá nhân vẫn ở trên máy này.')
+  const status=(warning?'<div class="ksWarn">'+html(warning)+'</div>':'')
+  let content
+  if(!s&&auth)content=box(line(button('refresh','Kết nối lại')+button('logout','Đăng xuất')))
+  else if(!s)content='<div class="ksPair">'+box('<h2>Tạo nhóm</h2>'+input('name','Tên nhóm')+input('user','Tên của bạn')+button('create','Tạo sổ chung','',true))+box('<h2>Tham gia nhóm</h2>'+input('code','Mã mời hoặc mã truy cập riêng','','password')+button('join','Kết nối'))+'</div><p>Chỉ dùng trên thiết bị tin cậy. Mã truy cập được lưu tại trình duyệt. Dữ liệu nhóm được lưu trên Cloudflare đến khi chủ sổ xóa nhóm. Chỉ chia sẻ hồ sơ khi có sự đồng ý.</p>'+btn('go:entry','Về chế độ cá nhân','House','btn outline')
+  else{
+   event=s.events.find(e=>e.id===event?.id)||s.events.at(-1)
+   const admin=can('owner')
+   content=line('<strong>'+(q.length?q.length+' thay đổi chưa đồng bộ':warning?'Đang ngoại tuyến':'Đã đồng bộ')+'</strong>'+button('refresh','Đồng bộ')+button('words','Từ chung')+(admin?button('manage','Quản lý nhóm'):'')+button('access','Mã của tôi')+button('logout','Đăng xuất'))+
+   q.map(x=>box(line('<strong>'+html(x.d.h.members[0].name)+'</strong>'+button('pending','Xem bản chờ',x.id)))).join('')+
+   box(line((event?select('ksEvent',s.events.map(e=>[e.id,e.name+' · '+e.date+(e.closed?' · Đã đóng':'')]),event.id,'Đợt lễ'):'<strong>Chưa có đợt lễ</strong>')+(admin?button('newEvent','Tạo đợt lễ','',!event)+(event?button('editEvent','Chỉnh đợt'):''):'')+(event&&!event.closed&&can('entry')?button('share','Chọn hộ gửi soát','',true):''))+
+   (event?'<small>'+html(event.place)+' · '+html(event.hour)+' · Âm lịch '+moon(solarToLunar(event.date))+' · '+event.forms.length+' mẫu mặc định</small>':''))+
+   (event?line('<input id="ksFind" type="search" aria-label="Tìm theo tên hoặc số phiếu" placeholder="Tìm tên hoặc số phiếu" value="'+html(query)+'">'+(can('give')?button('lookup','Tra mã nhận'):'')+(can('print')?button('batch','Nhận lô in'):'') )+'<div id="ksRows" class="ksTeam"></div>':'')
+  }
+  $('app').innerHTML=top+'<div class="ksTeam">'+status+content+'</div>'
+  if($('ksRows')){rows();$('ksFind').oninput=e=>{query=e.target.value;rows()};$('ksEvent').onchange=e=>{event=s.events.find(x=>x.id===e.target.value);chosen.clear();query='';draw()}}
+ }
+ const moon=c=>c?html([c.day,c.month,c.year].join('/')+(c.leap?' nhuận':'')):'—'
+ const tickets=()=>s.tickets.filter(t=>t.event===event.id)
+ function rows(){
+  const list=tickets().filter(t=>!query||fold(t.name).includes(fold(query))||String(t.num)===query)
+  $('ksRows').innerHTML='<small>'+list.length+' phiếu · '+list.flatMap(t=>t.sheets).filter(p=>p.state==='done').length+' tờ chờ trả</small>'+list.reverse().map(t=>{
+   const a=(op,label,primary)=>button(op,label,t.id,primary)
+   const duplicate=t.h&&tickets().some(x=>x.id!==t.id&&x.status!=='cancel'&&fold(x.name)===fold(t.name))
+   return box(line('<h3>#'+html(t.num)+' · '+html(t.name)+'</h3>'+(duplicate?'<span class="ksWarn">Trùng tên</span>':'')+'<span class="ksState">'+html(states[t.status]||'Đã duyệt')+'</span>')+
+   (t.h?'<small>'+html(addrText(t.h.addresses[0]||{}))+' · '+t.h.members.length+' người · '+t.forms.length+' mẫu</small>':'')+
+   (t.reason?'<p>'+html(t.reason)+'</p>':'')+
+   line((t.h?a('detail','Xem phiếu'):'')+(t.qr&&t.status!=='cancel'?a('qr','Mã nhận'):'')+
+    (!event.closed&&['wait','back'].includes(t.status)?a('edit','Sửa phiếu')+a('cancel','Hủy phiếu')+(can('review')&&t.status==='wait'?a('back','Yêu cầu sửa')+a('review','Soát và duyệt',true):''):'')+
+    (can('entry')&&t.h?a('reuse','Dùng lại hộ'):'') )+
+   t.sheets.map(p=>{
+    const act=(o,l)=>button(o,l,p.id),mine=p.holder===s.me
+    return '<div class="ksLine ksSheet"><strong>'+html(title(p.form))+'</strong>'+'<span class="ksState">'+html(states[p.state])+'</span>'+
+     (can('print')?(p.state==='ready'?check(p.id,'Chọn in',chosen.has(p.id))+act('lock','Nhận in'):p.state==='locked'?
+      ((mine&&!p.issued&&p.until>s.now?act('preview','Xem và in'):'')+(p.until<=s.now?' · Hết hạn, kiểm tra giấy':'')+((mine||can('owner'))?((p.issued?act('done','Đã in giấy'):'')+act('fail','Báo lỗi')):'')):act('retry','In lại')):'')+
+     (can('give')&&p.state==='done'?act('give','Xác nhận giao'):'')+'</div>'
+   }).join(''))
+  }).join('')
+  for(const x of $('ksRows').querySelectorAll('input[type=checkbox]'))x.onchange=()=>x.checked?chosen.add(x.id.slice(2)):chosen.delete(x.id.slice(2))
+ }
+ function picker(list){
+  return '<details open><summary>Mẫu sớ</summary><input id="ksFilter" type="search" placeholder="Tìm tên, mã hoặc khổ giấy"><div class="ksList" id="ksForms">'+forms.slice().sort((a,b)=>Number(list.includes(b.n))-Number(list.includes(a.n))).map(f=>check(f.n,title(f.n),list.includes(f.n))).join('')+'</div></details>'
+ }
+ function filterForms(){$('ksFilter').oninput=()=>{for(const l of $('ksForms').children)l.hidden=!fold(l.textContent).includes(fold(val('Filter')))}}
+ function selected(){const a=forms.filter(f=>$('ks'+f.n).checked).map(f=>f.n);need(a.length&&a.length<=30,'Chọn từ 1 đến 30 mẫu.');return a}
+ const hanFor=m=>m.han||s.words.find(w=>w.ok&&w.word===m.name)?.han||toHan(m.name)
+ const info=h=>'<p>'+h.members.map(m=>html([m.role,m.name,m.gender,m.year,hanFor(m)].filter(Boolean).join(' · '))).join('<br>')+'</p><p>'+h.addresses.map(a=>html(addrText(a))).join('<br>')+'</p><p>'+html(h.ceremony.place)+' · '+moon(h.ceremony)+' · '+html(h.ceremony.hour)+'</p>'+['ancestors','departed','offerings','sutras'].map(k=>h[k].map(o=>'<p>'+html(Object.values(o).join(' · '))+'</p>').join('')).join('')
+ const detail=t=>info(t.h)+'<p>'+t.forms.map(n=>html(title(n))).join('<br>')+'</p>'
+ function cleanHome(x){
+  const h=safeImport(x)
+  const out={members:h.members,addresses:h.addresses,ancestors:h.ancestors,departed:h.departed,offerings:h.offerings,sutras:h.sutras,ceremony:h.ceremony}
+  delete out.ceremony.note
+  for(const a of out.addresses)delete a.note
+  return out
+ }
+ function share(t){
+  const list=t?[t.h]:db
+  if(!list.length)return dialog('Chưa có hộ','Hãy nhập và lưu hộ trong sổ cá nhân trước.',()=>{$('modal').close();go('entry')},'Nhập nhanh')
+  const events=s.events.filter(e=>!e.closed)
+  need(events.length,'Cần có đợt đang mở.')
+  dialog('Gửi phiếu lên nhóm',select('ksTarget',events.map(e=>[e.id,e.name]),event.id,'Chọn đợt')+
+   '<p>Chỉ gửi gia quyến, địa chỉ, thông tin lễ, gia tiên, chính tiến, tiến mã và tụng kinh của các hộ đã chọn. Ảnh, nội dung đọc, ghi chú riêng và trạng thái cá nhân ở lại máy.</p><div class="ksList">'+list.map((h,i)=>check('h'+i,h.members[0].name+' · '+addrText(h.addresses[0]||{}),!!t)).join('')+'</div>'+
+   check('keep','Giữ ngày, giờ và nơi cúng đã nhập cho từng hộ')+check('consent','Tôi đã kiểm tra và được phép chia sẻ các hộ đã chọn.'),async()=>{
+    const e=events.find(x=>x.id===val('Target'))
+    const picked=list.filter((_,i)=>$('ksh'+i).checked)
+    need(e&&picked.length&&$('ksconsent').checked,'Chọn hộ và xác nhận chia sẻ.')
+    const items=picked.map(x=>{
+     const h=cleanHome(x),c=h.ceremony,base={...solarToLunar(e.date),hour:e.hour,place:e.place}
+     h.ceremony=$('kskeep').checked?{...base,...c}:{...c,...base}
+     need(!validate(h),validate(h))
+     const map='ks.home.'+auth.room+'.'+x.id
+     const home=t?.home||retrieve(map,null)||uid()
+     if(!t)persist(map,home)
+     return {op:'add',d:{ticket:uid(),home,h,forms:e.forms,event:e.id}}
+    })
+    event=e;query='';await enqueue(items)
+   },'Gửi soát')
+ }
+ function edit(t,h=structuredClone(t.h),codes=t.forms,conflict=null){
+  const fields=[]
+  function fieldGroup(obj,labels){
+   return '<div class="ksPair">'+Object.entries(labels).map(([k,label])=>{
+    const id='f'+fields.length;fields.push(()=>obj[k]=val(id));return input(id,label,obj[k])
+   }).join('')+'</div>'
+  }
+  dialog('Sửa phiếu #'+t.num,h.members.map(m=>fieldGroup(m,{name:'Họ tên',han:'Hán Nôm',year:'Năm sinh',gender:'Giới tính',role:'Xưng hô'})+
+    '<small>Gợi ý '+html(s.words.find(w=>w.ok&&w.word===m.name)?.han||toHan(m.name))+'</small>').join('')+
+    h.addresses.map(a=>fieldGroup(a,{city:'Tỉnh / thành',district:'Huyện',ward:'Xã',detail:'Địa chỉ'})).join('')+
+    fieldGroup(h.ceremony,{place:'Nơi cúng',hour:'Giờ cúng',day:'Ngày âm',month:'Tháng âm',year:'Năm âm'})+check('leap','Tháng nhuận',h.ceremony.leap)+picker(codes),async()=>{
+     fields.forEach(f=>f());h.ceremony.leap=$('ksleap').checked
+     need(!validate(h)&&validMoon(h.ceremony),validate(h)||'Ngày âm chưa hợp lệ.')
+     const item={op:'edit',d:{ticket:t.id,rev:t.rev,h,forms:selected()}}
+     if(conflict){await queue('add',[{...item,id:conflict.id}]);$('modal').close();await sync(true)}
+     else await enqueue([item])
+    },'Gửi soát lại',true)
+  filterForms()
+ }
+ async function mutate(op,d){
+  await api(op,d)
+  $('modal').close()
+  await sync(true)
+ }
+ function credential(code,label){
+  dialog(label,'<p>Giữ kín mã này. Chỉ chuyển cho đúng người bằng kênh riêng.</p><textarea readonly id="ksCopy">'+html(code)+'</textarea>',async()=>{await navigator.clipboard.writeText(code);$('modal').close();notify('Đã sao chép mã.')},'Sao chép')
+ }
+ function manage(){
+  dialog('Quản lý nhóm',s.members.map(m=>line('<strong>'+html(m.name)+'</strong>'+m.roles.map(r=>roles[r]).join(', ')+(m.id!==s.me&&m.roles.length?button('role','Phân quyền',m.id)+button('revoke','Thu hồi',m.id):''))).join('')+
+   line(button('invite','Tạo mã mời','',true)+button('backup','Sao lưu')+(!s.events.length?button('restore','Khôi phục'):'')+button('purge','Xóa nhóm'))+
+   '<h3>Nhật ký gần đây</h3><div class="ksList">'+s.log.slice(0,100).map(l=>'<p>'+html(new Date(l.at).toLocaleString('vi-VN')+' · '+(s.members.find(m=>m.id===l.by)?.name||'—')+' · '+(actions[l.op]||l.op)+(l.affected?.length?' · '+l.affected.length+' tờ':'')+(l.num?' #'+l.num:'')+(l.reason?' · '+l.reason:''))+'</p>').join('')+'</div>')
+ }
+ const actions={merge:'Gộp phiếu',add:'Tạo phiếu',edit:'Sửa phiếu',approve:'Duyệt',lock:'Nhận lô',output:'Xuất bản in',done:'In xong',give:'Trả sớ',fail:'In lỗi',retry:'In lại',cancel:'Hủy',back:'Yêu cầu sửa',event:'Cập nhật đợt',join:'Tham gia',invite:'Mời thành viên',role:'Đổi quyền',revoke:'Thu hồi quyền',create:'Tạo nhóm',restore:'Khôi phục',word:'Thêm từ',accept:'Duyệt từ'}
+ function logout(){
+  localStorage.removeItem(key);auth=null;s=null;event=null;chosen.clear();warning='';query='';q=[];$('modal').close();draw()
+ }
+ async function run(op,v){
+  if(op==='save')return save()
+  if(op==='refresh')return sync(true)
+  if(op==='create'||op==='join'){
+   need(window.isSecureContext,'Hãy dùng website HTTPS để kết nối nhóm.')
+   need(storeOK,'Trình duyệt đang chặn lưu mã.')
+   let a={room:uid(),key:uid()}
+   if(op==='create'){need(val('name')&&val('user'));await api(op,{name:val('name'),user:val('user')},uid(),a)}
+   else{
+    const [room,secret]=val('code').split('.');need(room&&secret,'Kiểm tra mã.')
+    a.room=room
+    if(secret.startsWith('K')){a.key=secret.slice(1);await api('read',{},uid(),a)}
+    else await api(op,{invite:secret},uid(),a)
+   }
+   auth=a;persist(key,a);await sync(true)
+   return credential(a.room+'.K'+a.key,'Cất mã truy cập của bạn')
+  }
+  if(op==='access')return credential(auth.room+'.K'+auth.key,'Mã cá nhân')
+  if(op==='logout')return dialog('Đăng xuất','Hãy cất mã cá nhân trước để có thể vào lại sổ. Các thay đổi chưa gửi sẽ ở lại thiết bị.',logout,'Đăng xuất')
+  if(op==='manage')return manage()
+  if(op==='purge')return dialog('Xóa vĩnh viễn dữ liệu nhóm',input('confirm','Nhập đúng tên nhóm để xóa toàn bộ sổ chung'),async()=>{need(val('confirm')===s.name);await api('purge',{confirm:s.name});logout()},'Xóa vĩnh viễn')
+  if(op==='backup')return dialog('Sao lưu toàn bộ phiếu','Tệp chứa dữ liệu riêng tư. Hãy cất ở nơi an toàn. Mã truy cập không được xuất.',async()=>{
+   const data=await api('backup');download(new Blob([JSON.stringify(data)],{type:'application/json'}),'KinhSo-Nhom-'+Date.now()+'.json');$('modal').close()
+  },'Tải bản sao')
+  if(op==='restore')return dialog('Khôi phục vào sổ trống','<p>Chỉ chọn bản sao đáng tin cậy. Phiếu thuộc về chủ sổ mới. Mã nhận được đổi, lô đang in sẽ cần kiểm tra lại. Thành viên cần được mời lại.</p><input id="ksFile" type="file" accept=".json">',async()=>{
+   const file=$('ksFile').files[0];need(file&&file.size<1700000)
+   const b=JSON.parse(await file.text());need(b.schema===2&&b.tickets.every(t=>t.forms.every(form)&&!validate(t.h)))
+   await mutate('restore',b);notify('Đã khôi phục '+b.tickets.length+' phiếu.')
+  },'Khôi phục')
+  if(op==='invite'||op==='role'){
+   const m=s.members.find(m=>m.id===v)
+   return dialog(m?'Đổi quyền':'Mời một người',(!m?input('person','Tên thành viên'):html(m.name))+select('ksScope',[['','Tất cả đợt'],...s.events.map(e=>[e.id,e.name])],m?.event,'Phạm vi')+
+    Object.entries(roles).slice(1).map(([k,n])=>check(k,n,m?.roles.includes(k))).join(''),async()=>{
+     const invite=uid(),r=Object.keys(roles).slice(1).filter(k=>$('ks'+k).checked)
+     need(r.length&&(m||val('person')),'Điền tên và chọn quyền.')
+     await mutate(op,{name:m?.name||val('person'),roles:r,event:val('Scope'),invite,member:v})
+     if(!m)credential(auth.room+'.'+invite,'Mã dùng một lần trong 24 giờ')
+    })
+  }
+  if(op==='revoke')return dialog('Thu hồi quyền truy cập','Người này sẽ mất quyền truy cập trên mọi thiết bị.',()=>mutate(op,{member:v}),'Thu hồi')
+  if(op==='words')return dialog('Từ chung',s.words.map(w=>line('<strong>'+html(w.word+' · '+w.han)+'</strong>'+(w.ok?'Đã duyệt':can('review')?button('accept','Duyệt',w.id):'Chờ duyệt'))).join('')+
+   (can('entry')||can('review')?input('word','Họ tên')+input('han','Chữ Hán Nôm'):''),can('entry')||can('review')?()=>{need(/^\p{Script=Han}+$/u.test(val('han')));return mutate('word',{word:val('word'),han:val('han')})}:null,'Thêm từ')
+  if(op==='accept')return mutate(op,{word:v})
+  if(op==='newEvent'||op==='editEvent'){
+   const e=op==='editEvent'?event:{}
+   dialog('Đợt lễ',input('title','Tên đợt lễ',e.name)+input('date','Ngày dương lịch',e.date,'date')+input('place','Nơi cúng',e.place)+select('ksHour',hourList.map(h=>[h,h]),e.hour,'Giờ cúng')+
+    (e.id?check('closed','Đóng nhận phiếu',e.closed):'')+picker(e.forms||[]),async()=>{
+     need(val('title')&&val('place')&&val('Hour')&&solarToLunar(val('date')))
+     event=e;await mutate('event',{event:e.id,rev:e.rev,name:val('title'),date:val('date'),place:val('place'),hour:val('Hour'),closed:!!$('ksclosed')?.checked,forms:selected()})
+    },'Lưu đợt lễ')
+   return filterForms()
+  }
+  if(op==='resolve'){
+   const x=q.find(i=>i.id===v),live=tickets().find(t=>t.id===x.d.ticket)
+   need(live&&['back','wait'].includes(live.status),'Phiếu không còn cho phép sửa.')
+   return edit(live,structuredClone(x.d.h),x.d.forms,x)
+  }
+  if(op==='pending'){
+   const x=q.find(i=>i.id===v),t=s.tickets.find(a=>a.id===x.d.ticket)
+   return dialog('Đối chiếu thay đổi','<h3>Trên thiết bị</h3>'+detail(x.d)+(t?'<h3>Trên sổ chung</h3>'+detail(t):'')+(t&&['wait','back'].includes(t.status)&&x.op==='edit'?button('resolve','Sửa từ bản chờ',v):'')+button('refreshPending','Thử lại')+button('discard','Bỏ bản chờ',v))
+  }
+  if(op==='refreshPending'){$('modal').close();return sync(true)}
+  if(op==='discard')return dialog('Bỏ bản chờ?', 'Thay đổi trên thiết bị này sẽ bị loại khỏi hàng đợi.',async()=>{q=await queue('del',[{id:v}]);$('modal').close();draw()},'Bỏ bản chờ')
+  if(op==='lookup')return dialog('Tra mã nhận',input('qr','Nhập mã lấy từ QR'),async()=>{const r=await api('lookup',{code:val('qr')});await sync(true);event=s.events.find(e=>e.id===s.tickets.find(t=>t.num===r.num)?.event);query=String(r.num);$('modal').close();draw()},'Tra cứu')
+  const t=s.tickets.find(a=>a.id===v)
+  if(op==='share'||op==='reuse')return share(t)
+  if(op==='edit')return edit(t)
+  if(op==='qr'){
+   if(typeof qrcode==='undefined')await script('vendor/qr.js')
+   return dialog('Phiếu #'+t.num,'<div class="qr">'+qrcodeSvg(t.qr)+'</div>'+html(t.qr)+'<p>Hạn dùng '+new Date(t.until).toLocaleDateString('vi-VN')+'</p>')
+  }
+  if(op==='merge'){
+   const [a,b]=v.split('.'),main=s.tickets.find(x=>x.id===a),other=s.tickets.find(x=>x.id===b)
+   return dialog('Gộp phiếu đang chờ','Giữ thông tin gia đình và lễ của #'+html(main.num)+', hợp nhất danh sách mẫu và chuyển #'+html(other.num)+' sang Đã hủy. Bản cũ vẫn xem được. Bạn cần duyệt lại phiếu sau khi gộp.',()=>mutate('merge',{ticket:a,rev:main.rev,other:b,otherRev:other.rev}),'Xác nhận gộp')
+  }
+  if(op==='detail'||op==='review'){
+   const check=screening([t.h]),missing=missingFields([t.h])
+   const dup=tickets().filter(x=>x.h&&x!==t&&x.status!=='cancel'&&fold(x.name)===fold(t.name))
+   return dialog('Phiếu #'+t.num,detail(t)+dup.map(x=>'<div class="ksWarn">Cùng tên với phiếu #'+html(x.num)+detail(x)+
+     '<p>'+[['Gia quyến','members'],['Địa chỉ','addresses'],['Thông tin cúng','ceremony']].map(([label,k])=>label+(JSON.stringify(t.h[k])===JSON.stringify(x.h[k])?' trùng':' khác')).join(' · ')+'</p>'+
+     (op==='review'&&['wait','back'].includes(x.status)?button('merge','Gộp vào #'+t.num,t.id+'.'+x.id):'')+'</div>').join('')+
+    '<p class="ksWarn">'+html([...check.errors,...check.warnings,...missing.map(k=>'Thiếu '+checks[k])].join(' ')||'Hãy đối chiếu thông tin trước khi duyệt.')+'</p>',op==='review'?()=>{
+     need(!check.errors.length&&!missing.length,'Hãy sửa thông tin còn thiếu hoặc sai trước khi duyệt.')
+     return mutate('approve',{ticket:t.id,rev:t.rev,han:t.h.members.map(hanFor)})
+    }:null,'Xác nhận duyệt')
+  }
+  if(op==='back'||op==='cancel')return dialog(actions[op],input('reason','Lý do'),()=>mutate(op,{ticket:v,rev:t.rev,reason:val('reason')}),'Xác nhận')
+  const items=tickets().flatMap(t=>t.sheets.map(p=>({t,p}))).filter(({p})=>op==='batch'?chosen.has(p.id):p.id===v)
+  need(items.length&&items.length<=20,'Chọn từ 1 đến 20 tờ cùng khổ giấy.')
+  const data=()=>({rows:items.map(({t,p})=>({ticket:t.id,rev:t.rev,sheet:p.id}))})
+  if(['lock','batch','preview'].includes(op)){
+   const f=form(items[0].p.form)
+   need(f&&items.every(({p})=>form(p.form)?.paper===f.paper),'Chọn các tờ cùng khổ giấy.')
+   const first=data()
+   if(op!=='preview'){
+    await api('lock',first);chosen.clear()
+    first.rows.forEach(r=>r.rev++)
+    await sync(true)
+   }
+   return SoPrint.open([...new Set(items.map(({p})=>form(p.form)))],items.map(({t})=>structuredClone(t.h)),{team:true,codes:items.map(({p})=>p.form),issue:async()=>{await api('output',first);await sync(true)}})
+  }
+  const reason=['fail','retry'].includes(op)
+  return dialog(actions[op],'<p>'+html(items[0].t.name+' · '+title(items[0].p.form))+'</p>'+(reason?input('why','Lý do'):'Hãy kiểm tra bản giấy trước khi xác nhận.'),()=>mutate(op,{...data(),reason:reason?val('why'):undefined}),'Xác nhận')
+ }
+ async function work(fn){
+  if(busy)return
+  busy=true
+  try{await fn()}catch(e){
+   const msg=e.message==='Failed to fetch'?'Chưa kết nối được máy chủ. Hãy thử lại.':e.message
+   if($('modal').open&&$('ksError')){$('ksError').textContent=msg;$('ksError').scrollIntoView({block:'nearest'})}
+   else notify(msg)
+  }finally{busy=false}
+ }
+ document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-team]')
+  if(b)work(()=>run(b.dataset.team,b.dataset.v))
+ })
+ window.addEventListener('storage',e=>{
+  if(e.key===key&&auth&&retrieve(key,null)?.key!==auth.key){
+   auth=null;s=null;event=null;q=[];chosen.clear();query=''
+   if(view==='team'){$('modal').close();draw()}
+  }
+ })
+ function poll(){if(view==='team'&&auth&&!document.hidden&&!$('modal').open&&!document.activeElement.matches('input,select,textarea'))work(()=>sync())}
+ setInterval(poll,30000);window.addEventListener('online',poll)
+ return {open(){
+  const active=retrieve(key,null)
+  if(active?.key!==auth?.key){s=null;event=null;q=[];chosen.clear();query=''}
+  auth=active
+  if(!auth){s=null;draw();return}
+  if(s)draw();else $('app').innerHTML=hero('Làm việc nhóm','Đang kết nối…')
+  work(()=>sync(true))
+ }}
+})()
+
+;
 'use strict';
 const SAMPLE="Hộ 1: Nguyễn Văn Minh 1990, vợ Trần Thị Lan 1991, con trai Nguyễn Gia Bảo 2015. Địa chỉ 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội.\n\nHộ 2: Chủ hộ Lê Văn Bình sinh năm 1984, vợ Phạm Thị Mai 1986. Địa chỉ số 12 đường Trần Phú, phường Hà Đông, thành phố Hà Nội.";
 
@@ -3222,13 +3536,13 @@ const btn=(a,t,i='',cls='btn',tip='',disabled=false)=>'<button '+(a.startsWith('
 const options=(arr,v)=>arr.map(x=>'<option '+(v===x?'selected':'')+' value="'+html(x)+'">'+html(x)+'</option>').join('')
 const select=(i,pairs,sel,lab)=>'<select aria-label="'+lab+'" id="'+i+'">'+pairs.map(([k,v])=>'<option '+(String(sel)===String(k)?'selected':'')+' value="'+html(k)+'">'+html(v)+'</option>').join('')+'</select>'
 const tabs=[['members','Gia quyến','UsersRound'],['addresses','Địa chỉ','MapPin'],['ceremony','Thông tin cúng','Flower2'],['departed','Chính tiến','Scroll'],['ancestors','Gia tiên','Landmark'],['offerings','Tiến mã','ScrollText'],['sutras','Tụng kinh','BookOpen'],['han','Hán Nôm','BookOpen'],['info','Thông tin chung','AlignLeft']]
-const sections=[['entry','Nhập nhanh','Mic'],['records','Sổ gia đình','NotebookTabs'],['templates','Mẫu sớ','ScrollText'],['dict','Từ điển','BookOpen']]
+const sections=[['entry','Nhập nhanh','Mic'],['records','Sổ gia đình','NotebookTabs'],['templates','Mẫu sớ','ScrollText'],['dict','Từ điển','BookOpen'],['team','Nhóm','UsersRound']]
 const books={Qu:'Quốc Ngữ',Nh:'Nho',So:'Song Ngữ'}
 const dbKey='kinhso.ho.v1',draftKey='kinhso.nhap.v1'
 let storeOK=true
 function retrieve(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{storeOK=false;return d}}
 function persist(k,x){try{localStorage.setItem(k,JSON.stringify(x));return true}catch{storeOK=false;notify('Không lưu được trên trình duyệt. Hãy sao lưu ngay.');return false}}
-const blank=()=>{const h=household();h.members=innerWidth<=680?[{role:'Chủ hộ'}]:[{role:'Chủ hộ'},{},{}];return h}
+const blank=()=>{const h=household();h.members=[{role:'Chủ hộ'}];return h}
 let db=retrieve(dbKey,[]),draft=retrieve(draftKey,{}),batch=draft.batch?.length?draft.batch:[blank()],raw=draft.raw||'',active=0,tab='members',view='entry',marked=new Set,selectedBook='Qu',filter='',previewKey='Qu',page=0,term='',cat='',recordGroup='',editorDirty=!!draft.dirty,reco,editing=draft.editing||'',pending=[],undo=[],redo=[]
 const current=()=>batch[active],nameOf=h=>h.label||h.members[0]?.name||'Hộ chưa đặt tên'
 function saveDraft(){persist(draftKey,{batch,raw,editing,dirty:editorDirty})}
@@ -3267,7 +3581,7 @@ function dataMenu(){
 }
 function hero(title,sub){return '<div class="hero"><div class="sky"></div><div class="hero-text"><h1>'+title+'</h1><p>'+sub+'</p></div></div>'}
 function render(){
- nav();term=term||''
+ nav();term=term||'';if(view==='team')return Team.open()
  $('app').innerHTML=({entry:entryPage,records:recordsPage,templates:templatesPage,dict:dictPage})[view]()
  if(view!=='entry')listResults()
  else {$('raw').value=raw;volumeUI();syncHistory()}
@@ -3302,7 +3616,7 @@ const escapeAttr=html
 function field(path,label,placeholder='',list=null,num=false,wide=false){
  const val=path.split('.').reduce((o,k)=>o?.[k],current())||''
  let attrs=' data-path="'+path+'" aria-label="'+html(label)+'"'
- let s=list?'<select'+attrs+'>'+(!list.includes(val)&&val?options([val],val):'')+options(list,val)+'</select>':'<input'+attrs+' '+(num?'inputmode="numeric" maxlength="4"':'maxlength="350"')+' value="'+html(val)+'" placeholder="'+html(placeholder)+'">'
+ let s=list?'<select'+attrs+'>'+(!list.includes(val)&&val?options([val],val):'')+(path.endsWith('.gender')?options(list,val).replace('value=""></option>','value="">Chưa rõ</option>'):options(list,val))+'</select>':'<input'+attrs+' '+(num?'inputmode="numeric" maxlength="4"':'maxlength="350"')+' value="'+html(val)+'" placeholder="'+html(placeholder)+'">'
  return '<label class="ctrl '+(wide?'full':'')+'"><span>'+html(label)+'</span>'+s+'</label>'
 }
 function fields(){
@@ -3379,7 +3693,7 @@ function listResults(){
   const res=forms.filter(v=>(!onlyFav||favorites.has(v.n))&&(!filter||v.k===filter)&&fold([v.n,v.s,v.t,books[v.k]].join(' ')).includes(q)).sort((a,b)=>Number(b.t==='Thổ Công')-Number(a.t==='Thổ Công'))
   n=res.length
   s='<div class="row picked"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span><small>Ảnh minh họa</small></div><div class="gallery">'+res.slice(start,start+size).map(v=>'<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>').join('')+'</div>'
-  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=1.3.0').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
+  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.0.0').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
  }else{
   const needle=q.replace(/\s/g,''),res=[],top=[]
   for(let r of Dict.words){
@@ -3397,7 +3711,7 @@ function listResults(){
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},60000)}
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=1.3.0')
+ await script('xem.js?v=2.0.0')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'" src="data:image/png;base64,'+png+'">').join('')+'</div>'+
@@ -3427,7 +3741,14 @@ function commit(){
 function parse(){
  if(reco)stopVoice()
  let next=parseBatch(raw)
- const use=()=>{remember();batch=next;editing='';active=0;tab='members';editorDirty=true;saveDraft();reviewAgain();$('review').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});notify('Đã tách '+batch.length+' hộ. Hãy soát lại trước khi lưu.')}
+ const use=()=>{remember()
+ for(const h of next)for(const m of h.members){
+  if(!m.name?.includes(' ')||!/^[\p{L}\p{M} -]+$/u.test(m.name))continue
+  const pattern=m.name.replace(/ +/g,'[ \\t]+')
+  raw=raw.replace(new RegExp('(?<![\\p{L}\\p{M}])'+pattern+'(?![\\p{L}\\p{M}])','giu'),()=>m.name)
+ }
+ $('raw').value=raw;volumeUI()
+ batch=next;editing='';active=0;tab='members';editorDirty=true;saveDraft();reviewAgain();if(innerWidth<=1070||$('review').getBoundingClientRect().top<0)$('review').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});notify('Đã tách '+batch.length+' hộ. Hãy soát lại trước khi lưu.')}
  if(editorDirty||editing)ask('Tách lại thông tin?','Thao tác này thay thế phần đang chỉnh sửa và tạo hộ mới. Các hộ đã lưu vẫn được giữ nguyên.',use,'Tách lại')
  else use()
 }
@@ -3507,10 +3828,10 @@ function photoReader(){
   watch=setTimeout(()=>fail('Đọc ảnh quá lâu. Thử chọn vùng nhỏ hơn.'),300000)
   try{
    const mode=$('photoMode').value,lines=photoLines(original,crop,mode)
-   if(!window.ksWorkerCode)await script('libs.js?v=1.3.0')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.0.0')
    if(mode==='hand'&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=1.3.0'),script('decoder.js?v=1.3.0')])
+    await Promise.all([script('encoder.js?v=2.0.0'),script('decoder.js?v=2.0.0')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))

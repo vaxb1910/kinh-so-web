@@ -1,4 +1,4 @@
-# Kính Sớ 1.3.0
+# Kính Sớ 2.0.0
 
 Nhập từ ảnh chạy trên thiết bị. Với chữ viết tay, chọn từng dòng rồi soát kết quả. Nhập giọng nói phụ thuộc trình duyệt, hỗ trợ lệnh “xuống dòng”, “hộ tiếp theo” và “dấu phẩy”.
 
@@ -16,6 +16,6 @@ Bạn có thể nhập hộ gia đình, tra 34.132 mục từ điển và chọn
 
 Chọn **Dùng ví dụ** rồi **Tách thông tin** để thử. Hãy soát lại họ tên, địa chỉ, chữ Hán Nôm và ngày cúng trước khi lưu. Lưu hộ, chọn mẫu và bấm **Xem sớ và in**. Tải PDF hoặc in trực tiếp trên trình duyệt, mỗi hộ một trang. Bạn cũng có thể tải riêng sổ Excel để chỉnh sửa.
 
-Dữ liệu nằm trong trình duyệt đang dùng. Tệp sao lưu có thông tin riêng tư. Không đưa hồ sơ thật, sổ đã điền hoặc tệp sao lưu lên GitHub. Tính năng giọng nói tùy thuộc trình duyệt và có thể gửi âm thanh tới nhà cung cấp dịch vụ. Bạn có thể gõ nếu cần giữ kín nội dung.
+Chế độ cá nhân lưu tại trình duyệt. Trong mục Nhóm, phiếu được gửi lên Cloudflare khi bạn chọn chia sẻ. Giữ kín mã truy cập và sao lưu riêng từng sổ. Tệp sao lưu có thông tin riêng tư. Không đưa hồ sơ thật, sổ đã điền hoặc tệp sao lưu lên GitHub. Tính năng giọng nói tùy thuộc trình duyệt và có thể gửi âm thanh tới nhà cung cấp dịch vụ. Bạn có thể gõ nếu cần giữ kín nội dung.
 
 Kho này chỉ chứa bản web phát hành, mẫu trắng và từ điển. Xem [thông tin giấy phép thư viện và phông chữ](LICENSES.txt).
