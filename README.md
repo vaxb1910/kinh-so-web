@@ -1,0 +1,11 @@
+# Kính Sớ
+
+[Mở ứng dụng trên máy tính hoặc điện thoại](https://vaxb1910.github.io/kinh-so-web/)
+
+Bạn có thể nhập hộ gia đình, tra 34.132 mục từ điển và chọn từ 750 mẫu thuộc ba bộ Quốc Ngữ, Nho và Song Ngữ.
+
+Chọn **Dùng ví dụ** rồi **Tách thông tin** để thử. Hãy soát lại họ tên, địa chỉ, chữ Hán Nôm và ngày cúng trước khi lưu. Để in, tải sổ về và mở bằng Microsoft Excel trên máy đã có phông chữ phù hợp.
+
+Dữ liệu nằm trong trình duyệt đang dùng. Tệp sao lưu có thông tin riêng tư. Không đưa hồ sơ thật, sổ đã điền hoặc tệp sao lưu lên GitHub. Tính năng giọng nói tùy thuộc trình duyệt và có thể gửi âm thanh tới nhà cung cấp dịch vụ. Bạn có thể gõ nếu cần giữ kín nội dung.
+
+Kho này chỉ chứa bản web phát hành, mẫu trắng và từ điển. Xem [thông tin giấy phép thư viện và phông chữ](LICENSES.txt).
