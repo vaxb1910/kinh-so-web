@@ -4,7 +4,7 @@
 
 Bạn có thể nhập hộ gia đình, tra 34.132 mục từ điển và chọn từ 750 mẫu thuộc ba bộ Quốc Ngữ, Nho và Song Ngữ.
 
-Chọn **Dùng ví dụ** rồi **Tách thông tin** để thử. Hãy soát lại họ tên, địa chỉ, chữ Hán Nôm và ngày cúng trước khi lưu. Để in, tải sổ về và mở bằng Microsoft Excel trên máy đã có phông chữ phù hợp.
+Chọn **Dùng ví dụ** rồi **Tách thông tin** để thử. Hãy soát lại họ tên, địa chỉ, chữ Hán Nôm và ngày cúng trước khi lưu. Lưu hộ, chọn mẫu và bấm **Xem sớ và in**. Tải PDF hoặc in trực tiếp trên trình duyệt, mỗi hộ một trang. Bạn cũng có thể tải riêng sổ Excel để chỉnh sửa.
 
 Dữ liệu nằm trong trình duyệt đang dùng. Tệp sao lưu có thông tin riêng tư. Không đưa hồ sơ thật, sổ đã điền hoặc tệp sao lưu lên GitHub. Tính năng giọng nói tùy thuộc trình duyệt và có thể gửi âm thanh tới nhà cung cấp dịch vụ. Bạn có thể gõ nếu cần giữ kín nội dung.
 
