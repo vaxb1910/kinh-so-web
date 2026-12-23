@@ -5,7 +5,7 @@ const title=s=>clean(s).toLowerCase().replace(/(^|[\s-])\p{L}/gu,m=>m.toUpperCas
 const currentYear=()=>new Date().getFullYear()
 const lunar=y=>y>1000?('Giáp Ất Bính Đinh Mậu Kỷ Canh Tân Nhâm Quý'.split(' ')[(y-4)%10]+' '+'Tý Sửu Dần Mão Thìn Tỵ Ngọ Mùi Thân Dậu Tuất Hợi'.split(' ')[(y-4)%12]):''
 const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10)
-function household(){return {id:id(),label:'',group:'',members:[],addresses:[{}],ceremony:{},departed:[],ancestors:[],notes:'',checked:true,source:''}}
+function household(){return {id:id(),label:'',group:'',members:[],addresses:[{}],ceremony:{},departed:[],ancestors:[],offerings:[],sutras:[],notes:'',checked:true,source:''}}
 const roleNames={'chủ hộ':'Chủ hộ','tín chủ':'Chủ hộ','gia chủ':'Chủ hộ','chồng':'Chồng','vợ':'Vợ','con trai':'Con trai','con gái':'Con gái','con':'Con','con dâu':'Con dâu','con rể':'Con rể','trưởng nam':'Trưởng nam','thứ nam':'Thứ nam','trưởng nữ':'Trưởng nữ','thứ nữ':'Thứ nữ','cha':'Cha','mẹ':'Mẹ','bố':'Bố','ông nội':'Ông nội','bà nội':'Bà nội','ông ngoại':'Ông ngoại','bà ngoại':'Bà ngoại','cháu':'Cháu','anh':'Anh','chị':'Chị','em':'Em','ông':'Ông','bà':'Bà','cụ':'Cụ'}
 function guess(name,role){
  if(/^(vợ|mẹ|chị|bà.*|.*(gái|nữ|dâu))$/i.test(role))return 'Nữ'
@@ -57,9 +57,11 @@ function address(raw){
  return infer(x)
 }
 function addrText(a={}){return [a.detail,a.ward,a.district,a.city].filter(Boolean).join(', ')}
-const adminRe=/^(tỉnh|thành phố|thị trấn|quận|huyện|thị xã|phường|xã|thôn|xóm|đường|phố|tổ dân phố|khu phố|ngõ|ngách|ấp|bản|số nhà|số|tầng|tổ|khu)\s+(.+)$/i
+const adminTypes='tỉnh|thành phố|thị trấn|quận|huyện|thị xã|phường|xã|thôn|xóm|đường|phố|tổ dân phố|khu phố|ngõ|ngách|ấp|bản|số nhà|số|tầng|tổ|khu'.split('|').sort((a,b)=>b.length-a.length)
+const adminRe=new RegExp('^('+adminTypes.join('|')+')\\s+(.+)$','i')
+const adminSuffix=new RegExp('^(.+?) ('+adminTypes.join('|')+')$','i')
 function oldAddr(s){const m=s?.match(adminRe);return m?m[2]+' '+m[1].toLowerCase():s}
-function normalAddr(s){return clean(s).replace(/^(.+?) (thành phố|tỉnh|phường|xã|quận|huyện|thị xã|thị trấn|thôn|xóm|phố|đường|số nhà|tổ dân phố)$/i,'$2 $1')}
+function normalAddr(s){return clean(s).replace(adminSuffix,'$2 $1')}
 function deceased(s,ancestor){
  let x={},rest=clean(s),match
  function cut(re,key){if((match=rest.match(re))){x[key]=clean(match[1]);rest=clean(rest.replace(match[0],' '))}}
@@ -104,7 +106,13 @@ function validate(h){
  let a=h.members.filter(x=>x.name)
  if(!a.length||!h.members[0]?.name)return 'Cần có họ tên chủ hộ.'
  if(h.members.some(x=>!x.name&&(x.gender||x.year||x.role))||[...h.departed,...h.ancestors].some(x=>!x.name))return 'Hãy điền họ tên hoặc xóa dòng còn thiếu.'
+ if(a.some(x=>x.han&&!/^\p{Script=Han}{1,50}$/u.test(String(x.han).replace(/\s/g,''))))return 'Chữ Hán Nôm cần từ 1 đến 50 chữ, không kèm ký hiệu.'
  if(a.some(x=>x.year&&(!/^\d{4}$/.test(x.year)||+x.year<1500||+x.year>currentYear()+1)))return 'Năm sinh cần đủ 4 chữ số và phù hợp.'
+ for(const [key,label,limit] of [['offerings','Tiến mã',30],['sutras','Tụng kinh',10]]){
+  const rows=h[key]||[]
+  if(rows.length>limit)return label+' chỉ có tối đa '+limit+' dòng.'
+  if(rows.some(x=>!String(x.name||'').trim()||x.quantity&&!/^[1-9]\d{0,8}$/.test(x.quantity)))return label+' cần tên và số lượng nguyên dương nếu có.'
+ }
  const c=h.ceremony
  if((c.day&&(+c.day>30||+c.day<1))||(c.month&&(+c.month>12||+c.month<1))||(c.year&&!/^\d{4}$/.test(c.year)))return 'Kiểm tra lại ngày, tháng và năm cúng âm lịch.'
  return ''
@@ -114,8 +122,8 @@ const wordMap=Array.from({length:8},()=>new Map)
 const compact=s=>s.toLowerCase().replace(/\s+/g,'')
 for(let [s,z,k] of Dict.words)if(k<8&&!wordMap[k].has(compact(s)))wordMap[k].set(compact(s),z)
 function toHan(s,area=false){
- let t=clean(s).split(/\s+/)
- let out=t.map((v,i)=>area?wordMap[7].get(compact(v))||v:wordMap[i?3:2].get(compact(v))||'□')
+ let t=clean(s).split(/[\s‐‑-]+/u).filter(Boolean)
+ let out=t.map((v,i)=>area?wordMap[7].get(compact(v))||v:/^\p{Script=Han}+$/u.test(v)?v:wordMap[i?3:2].get(compact(v))||'□')
  return s?out.join(''):''
 }
 function infer(x){
@@ -153,11 +161,13 @@ function column(i){return i>0?column(Math.floor((i-1)/26))+String.fromCharCode(6
 function numeric(s){return [...s].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)}
 const xmlEscape=s=>String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
 const xmlUnesc=s=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&')
-function toCells(h,n){
+// Quốc Ngữ has one extra ceremony row before Chính tiến.
+function toCells(h,n,k='Qu'){
+ const offset=k==='Qu'?1:0
  const c=3+4*n, rows={}
  function put(r,j,v,num=false){
   if(v===undefined||v===null||v==='')return
-  const data=String(v).trim()
+  const data=String(v).trim().normalize('NFC')
   if(!data)return
   ;(rows[r]??={})[c+j]=num&&/^\d+$/.test(data)?+data:data
  }
@@ -170,13 +180,23 @@ function toCells(h,n){
   put(71,i,a.type);put(72,i,a.note)
  })
  let v=h.ceremony
- ;[v.place,v.year,v.month,v.day,v.hour,v.main,v.sub,v.note].forEach((a,i)=>put(74+i,0,a,i>=1&&i<=3))
+ ;[v.place,v.year,v.month,v.day,v.hour,v.main,...(offset?[v.sub]:[]),v.note].forEach((a,i)=>put(74+i,0,a,i>=1&&i<=3))
  h.departed.forEach((v,j)=>{
   let [day,month,year]=(v.death||'').split(/[-/.]/)
   if(day?.length===4&&!month){year=day;day=''}
-  ;[v.sponsor,v.name,v.gender?.toLowerCase(),v.year,year,month,day,v.hour,v.week,v.role,v.burial].forEach((a,i)=>put(83+i+(i===10?1:0),j,a,i>2&&i<7))
+  ;[v.sponsor,v.name,v.gender?.toLowerCase(),v.year,year,month,day,v.hour,v.week,v.role,v.burial].forEach((a,i)=>put(82+offset+i+(i===10?1:0),j,a,i>2&&i<7))
  })
- h.ancestors.forEach((v,i)=>[v.role,v.name,v.death,v.burial].forEach((a,j)=>put(102+i,j,a)))
+ h.ancestors.forEach((v,i)=>[v.role,v.name,v.death,v.burial].forEach((a,j)=>put(101+offset+i,j,a)))
+ for(const [key,first,limit] of [['offerings',153,30],['sutras',185,10]]){
+  const rows=h[key]||[]
+  if(rows.length>limit)throw Error('Vượt số dòng của sổ gốc ở phần tiến mã hoặc tụng kinh.')
+  rows.forEach((item,i)=>{
+   put(first+offset+i,0,item.name)
+   put(first+offset+i,1,item.quantity,true)
+   if(key==='offerings')put(first+offset+i,2,item.unit)
+  })
+  put(first+offset+limit,0,h[key+'Note'])
+ }
  put(202,0,h.notes)
  return rows
 }
@@ -231,7 +251,7 @@ async function makeWorkbook(list,tmpl){
  const z=await JSZip.loadAsync(window['book'+k],{base64:true})
  const {xml,sheet}=await workbookInfo(z), ds=sheet('DANH SACH'),target=sheet(tmpl.s),ch=sheet('Chọn')
  let rows={}
- list.forEach((h,n)=>{for(const [r,v]of Object.entries(toCells(h,n)))Object.assign(rows[r]??={},v)})
+ list.forEach((h,n)=>{for(const [r,v]of Object.entries(toCells(h,n,k)))Object.assign(rows[r]??={},v)})
  const read=p=>z.file(p.path).async('string')
  z.file(ds.path,inject(await read(ds),rows).replace(/ tabSelected="1"/g,''))
  z.file(ch.path,inject(await read(ch),{1:{2:1}}))
@@ -253,11 +273,17 @@ async function readWorkbook(file){
   if(!f||f._data?.uncompressedSize>65000000)throw Error('Thành phần Excel quá lớn hoặc bị thiếu.')
   return f.async('string')
  }
- let ss=[],s=await read('xl/sharedStrings.xml')
+ let ss=[],s=z.file('xl/sharedStrings.xml')?await read('xl/sharedStrings.xml'):''
  for(let a of s.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g))ss.push([...a[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(v=>xmlUnesc(v[1])).join(''))
  let ds=await read(sheet('DANH SACH').path),data=new Map()
+ // Detect the actual workbook layout from its heading, independent of the filename.
+ const heading=ds.match(/<c r="B152"([^>]*?)>([\s\S]*?)<\/c>/)
+ const value=heading?.[2].match(/<(?:v|t)\b[^>]*>(.*?)<\//)?.[1]
+ const label=fold(heading?.[1].includes('t="s"')?ss[value]:value)
+ if(!['tien ma','ghi chu'].includes(label))throw Error('Không nhận diện được dòng Tiến mã của sổ. Hãy kiểm tra ô B152.')
+ const offset=label==='tien ma'?0:1
  for(const row of ds.matchAll(/<row\b[^>]*\br="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)){
-  let r=+row[1];if(r<6||r>202||[57,73,82,93,100,101,152,153,184,185,197].includes(r))continue
+  let r=+row[1];if(r<6||r>202||[57,73].includes(r))continue
   for(let m of row[2].matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
    if(!m[3])continue
    let c=numeric(m[1])-3;if(c<0||c>=12000)continue
@@ -277,11 +303,25 @@ async function readWorkbook(file){
   for(let r=6;r<56;r++)if(g(r,1))h.members.push({name:g(r,1),year:g(r,2),gender:title(g(r,3)),role:r===6?'Chủ hộ':g(r)})
   for(let a=0;a<3;a++){
    let x={city:normalAddr(g(58,a)),district:normalAddr(g(59,a)),ward:normalAddr(g(60,a)),detail:Array.from({length:10},(_,i)=>normalAddr(g(70-i,a))).filter(Boolean).join(', '),type:g(71,a),note:g(72,a)}
-   if(a===0||addrText(x))h.addresses.push(x)
+   if(a===0||addrText(x)||x.type||x.note){
+    while(h.addresses.length<a)h.addresses.push({})
+    h.addresses.push(x)
+   }
   }
-  ;['place','year','month','day','hour','main','sub','note'].forEach((k,n)=>h.ceremony[k]=g(n+74))
-  for(let j=0;j<4;j++)if(g(84,j))h.departed.push({name:g(84,j),sponsor:g(83,j),gender:title(g(85,j)),year:g(86,j),death:[g(89,j),g(88,j),g(87,j)].filter(Boolean).join('/'),hour:g(90,j),week:g(91,j),role:g(92,j),burial:g(94,j)})
-  for(let r=102;r<=151;r++)if(g(r,1))h.ancestors.push({role:g(r),name:g(r,1),death:g(r,2),burial:g(r,3)})
+  // Older web exports used the Quốc Ngữ positions even in Nho and Song Ngữ.
+  const d=offset||g(81)||g(92)||g(151,1)?1:0
+  ;['place','year','month','day','hour','main',...(d?['sub']:[]),'note'].forEach((k,n)=>h.ceremony[k]=g(n+74))
+  const get=(r,j)=>g(r-1+d,j)
+  for(let j=0;j<4;j++)if(get(84,j))h.departed.push({name:get(84,j),sponsor:get(83,j),gender:title(get(85,j)),year:get(86,j),death:[get(89,j),get(88,j),get(87,j)].filter(Boolean).join('/'),hour:get(90,j),week:get(91,j),role:get(92,j),burial:get(94,j)})
+  for(let r=101+d;r<=150+d;r++)if(g(r,1))h.ancestors.push({role:g(r),name:g(r,1),death:g(r,2),burial:g(r,3)})
+  for(const [key,start,limit] of [['offerings',153,30],['sutras',185,10]]){
+   for(let r=start+offset;r<start+offset+limit;r++){
+    const item={name:g(r),quantity:g(r,1)}
+    if(key==='offerings')item.unit=g(r,2)
+    if(item.name||item.quantity||item.unit)h[key].push(item)
+   }
+   h[key+'Note']=g(start+offset+limit)
+  }
   h.notes=g(202);out.push(h)
  }
  return out
@@ -360,7 +400,7 @@ const SoCalc=(()=>{
   compiled.set(model,info)
   return info
  }
- function create(model,override){
+ function create(model,override,names=[]){
   const info=compile(model), cells=new Map(),inProgress=new Set, aliases=new Map, indexes=new Map,issues=[]
   const tables=model.tabs
   function get(sheet,x,y){
@@ -368,6 +408,8 @@ const SoCalc=(()=>{
    const tab=tables[sheet]
    if(!tab)error('Trang '+sheet)
    if(sheet==='DANH SACH'&&Object.hasOwn(override,id))return override[id]===''?null:override[id]
+   // LI5:LI54 joins the converted syllables for each family member.
+   if(sheet==='Chọn'&&x===321&&y>=5&&y<=54&&names[y-5])return names[y-5]
    if(sheet==='Chọn'&&id===20002)return 1
    const v=tab[id]
    if(!Array.isArray(v))return v??null
@@ -527,9 +569,9 @@ const SoPrint=(()=>{
  }
  function calculate(m,h){
   const input={}
-  for(const [r,row] of Object.entries(toCells(h,0)))
+  for(const [r,row] of Object.entries(toCells(h,0,m.key)))
    for(const [x,v] of Object.entries(row))input[r*20000+Number(x)]=v
-  return SoCalc.create(m,input)
+  return SoCalc.create(m,input,h.members.map(v=>String(v.han||'').replace(/\s/g,'')))
  }
  const prefix=arr=>{let sum=0;return arr.map((n,i)=>i?sum+=n:0)}
  const isHan=/[\u2e80-\u9fff\uf900-\ufaff\u{20000}-\u{323af}]/u
@@ -715,12 +757,12 @@ const SoPrint=(()=>{
   push('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+index+'\n%%EOF\n')
   return new Blob(chunks,{type:'application/pdf'})
  }
- async function encode(pages,update){
+ async function encode(pages,update,dpi=225){
   const c=document.createElement('canvas'),out=[]
   try{
    for(const page of pages){
     if(!update(out.length+1))return null
-    paint(c,page,225)
+    paint(c,page,dpi)
     const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.97))
     if(!blob||blob.type!=='image/jpeg')throw Error('Thiết bị không tạo được ảnh in. Hãy đóng bớt ứng dụng rồi thử lại.')
     out.push({W:page.W,H:page.H,width:c.width,height:c.height,blob})
@@ -756,20 +798,27 @@ const SoPrint=(()=>{
    const pages=selected.flatMap((h,i)=>layout(m,f,calculate(m,h),images).map((p,j)=>({...p,i,j})))
    let n=0,busy=false
    const {mw,mh}=pages[0]
-   const empty=pages.some(p=>p.cells.some(c=>c.text.includes('□')))
-   const note=(empty?'<p class="proofWarn">Còn ô vuông trong bài sớ. Hãy kiểm tra lại chữ Hán Nôm trước khi in.</p>':'')
+   const note='<p class="proofWarn" id="proofWarn" role="status" hidden></p>'
    modal(f.t,'<div class="proofInfo"><strong id="proofName"></strong><span>'+books[f.k]+' · '+f.paper+' · '+mw+' × '+mh+' mm</span></div>'+note+
     '<div class="sheetView"><canvas role="img" id="proofCanvas"></canvas></div><div class="proofBar"><div class="proofSteps">'+
     (pages.length>1?'<button type="button" class="btn pale" id="proofPrev" aria-label="Trang trước">‹</button><span id="proofIndex" aria-live="polite"></span><button type="button" class="btn pale" id="proofNext" aria-label="Trang sau">›</button>':'<span id="proofIndex"></span>')+
-    '</div><button id="zoomSheet" class="btn pale" type="button">Phóng to</button></div><p id="proofHint" role="status"></p>',
+    '</div><label>Độ nét <select id="proofDpi"><option value="225">225 dpi</option><option value="300">300 dpi</option></select></label><button id="zoomSheet" class="btn pale" type="button">Phóng to</button></div><p id="proofHint" role="status"></p>',
     '<button type="button" class="btn outline" id="savePDF">'+ic('FileDown')+'Tải PDF</button><button type="button" class="btn primary" id="sendPrint">In sớ</button>',true)
    d.classList.add('proof')
    const canvas=$('proofCanvas'),hint=$('proofHint'),save=$('savePDF'),send=$('sendPrint')
+   const quality=$('proofDpi')
+   if(innerWidth>=900&&pages.some(p=>p.ratio<.8))quality.value='300'
    const active=()=>canvas.isConnected&&d.open
-   const help='Chọn đúng khổ giấy và in ở tỷ lệ 100%. '+(f.pages>1?'Đã thu toàn bộ mẫu vào một trang. ':'')+(pages.length>1?'Tệp gồm '+pages.length+' trang của '+selected.length+' hộ.':'')
+   const help='Chọn đúng khổ giấy và in ở tỷ lệ 100%. '+(pages.length>1?'Tệp gồm '+pages.length+' trang của '+selected.length+' hộ.':'')
    hint.textContent=help
    function show(){
     const p=pages[n]
+    const warning=$('proofWarn'),messages=[]
+    if(p.ratio<.995)messages.push('Mẫu đã thu còn '+Math.round(p.ratio*100)+'% để vừa một trang. Phóng to để soát chữ nhỏ.')
+    const missing=p.cells.filter(c=>/[□�]/u.test(c.text)).map(c=>c.ref)
+    if(missing.length)messages.push('Kiểm tra chữ Hán Nôm ở ô '+missing.slice(0,6).join(', ')+(missing.length>6?'…':'.'))
+    warning.textContent=messages.join(' ')
+    warning.hidden=!messages.length
     $('proofName').textContent=nameOf(selected[p.i])
     $('proofIndex').textContent='Trang '+(n+1)+' / '+pages.length
     canvas.setAttribute('aria-label',f.t+', '+$('proofName').textContent+', trang '+(p.j+1))
@@ -784,15 +833,15 @@ const SoPrint=(()=>{
    $('zoomSheet').onclick=()=>{$('zoomSheet').textContent=canvas.classList.toggle('zoomed')?'Thu nhỏ':'Phóng to'}
    async function output(printing){
     if(busy)return
-    busy=save.disabled=send.disabled=true
+    busy=quality.disabled=save.disabled=send.disabled=true
     try{
-     const images=await encode(pages,i=>{hint.textContent='Đang tạo trang '+i+' / '+pages.length+'…';return active()})
+     const images=await encode(pages,i=>{hint.textContent='Đang tạo trang '+i+' / '+pages.length+'…';return active()},Number(quality.value))
      if(!images||!active())return
      if(printing)await print(images,pages[0])
      else download(pdf(images),'KinhSo-'+f.n+'-'+Date.now()+'.pdf')
      hint.textContent=help
-    }catch(e){if(active())hint.textContent=e.message;else notify(e.message)}
-    finally{busy=save.disabled=send.disabled=false}
+    }catch(e){if(active())hint.textContent=e.message+(quality.value==='300'?' Thử chọn 225 dpi để giảm bộ nhớ.':'');else notify(e.message)}
+    finally{busy=quality.disabled=save.disabled=send.disabled=false}
    }
    save.onclick=()=>output(false);send.onclick=()=>output(true)
    show()
@@ -813,7 +862,7 @@ const ic=(name,size=19)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 2
 const btn=(a,t,i='',cls='btn',tip='',disabled=false)=>'<button '+(a.startsWith('tab:')?'aria-pressed="'+(cls==='on')+'" ':'')+'type="button" data-act="'+html(a)+'" class="'+cls+'" '+(tip?'aria-label="'+html(tip)+'" title="'+html(tip)+'"':'')+(disabled?' disabled':'')+'>'+(i?ic(i):'')+t+'</button>'
 const options=(arr,v)=>arr.map(x=>'<option '+(v===x?'selected':'')+' value="'+html(x)+'">'+html(x)+'</option>').join('')
 const select=(i,pairs,sel,lab)=>'<select aria-label="'+lab+'" id="'+i+'">'+pairs.map(([k,v])=>'<option '+(String(sel)===String(k)?'selected':'')+' value="'+html(k)+'">'+html(v)+'</option>').join('')+'</select>'
-const tabs=[['members','Gia quyến','UsersRound'],['addresses','Địa chỉ','MapPin'],['ceremony','Thông tin cúng','Flower2'],['departed','Chính tiến','Scroll'],['ancestors','Gia tiên','Landmark'],['info','Thông tin chung','AlignLeft']]
+const tabs=[['members','Gia quyến','UsersRound'],['addresses','Địa chỉ','MapPin'],['ceremony','Thông tin cúng','Flower2'],['departed','Chính tiến','Scroll'],['ancestors','Gia tiên','Landmark'],['offerings','Tiến mã','ScrollText'],['sutras','Tụng kinh','BookOpen'],['han','Hán Nôm','BookOpen'],['info','Thông tin chung','AlignLeft']]
 const sections=[['entry','Nhập nhanh','Mic'],['records','Sổ gia đình','NotebookTabs'],['templates','Mẫu sớ','ScrollText'],['dict','Từ điển','BookOpen']]
 const books={Qu:'Quốc Ngữ',Nh:'Nho',So:'Song Ngữ'}
 const dbKey='kinhso.ho.v1',draftKey='kinhso.nhap.v1'
@@ -892,17 +941,29 @@ function field(path,label,placeholder='',list=null,num=false,wide=false){
 }
 function fields(){
  let h=current()
+ h.offerings??=[];h.sutras??=[]
  const add=(t,icon='Plus')=>btn('add',t,icon,'link add')
  if(tab==='members'){
   return '<div class="family"><div class="thead member"><span>Số</span><span>Xưng hô</span><span>Họ và tên</span><span>Giới tính</span><span>Năm sinh</span><span>Tuổi mụ / Can chi</span></div>'+
    h.members.map((m,i)=>{
     const p='members.'+i+'.',f=(k,l,ph='',a=null,num=false)=>field(p+k,l,ph,a,num)
     return '<div class="member person"><span class="sn">'+(i+1)+'</span>'+f('role','Xưng hô','',i===0?['Chủ hộ']:['',...Object.values(roleNames).filter((v,n,a)=>a.indexOf(v)===n&&v!=='Chủ hộ')])+
-    '<div class="nameInput">'+f('name','Họ và tên',i?'Tên thành viên':'Tên chủ hộ')+'<small class="han" id="han'+i+'">'+html(toHan(m.name))+'</small></div>'+f('gender','Giới tính','',['','Nam','Nữ'])+f('year','Năm sinh','Năm',null,true)+
+    '<div class="nameInput">'+f('name','Họ và tên',i?'Tên thành viên':'Tên chủ hộ')+'<small class="han" id="han'+i+'">'+html(m.han||toHan(m.name))+'</small></div>'+f('gender','Giới tính','',['','Nam','Nữ'])+f('year','Năm sinh','Năm',null,true)+
     '<span class="age" id="age'+i+'">'+age(m)+'</span><div class="rowtools">'+(i?btn('head:'+i,'','House','icon','Đặt làm chủ hộ'):'')+btn('remove:'+i,'','X','icon','Bỏ thành viên')+'</div></div>'
    }).join('')+'</div>'+add('Thêm thành viên')
  }
  const box=(items)=>'<div class="grid">'+items.join('')+'</div>'
+ if(tab==='han'){
+  const rows=h.members.map((m,i)=>m.name?field('members.'+i+'.han',m.name+' · Gợi ý '+toHan(m.name),'Nhập chữ đã xác nhận',null,false,true):'').filter(Boolean)
+  return '<p class="hint">Gợi ý có thể sai với tên đồng âm. Chữ bạn nhập dùng cho tên Hán Nôm khi xem, in và tải PDF. Excel dùng từ điển riêng. Để trống để dùng công thức của mẫu.</p>'+ (rows.length?box(rows):'<p>Điền họ tên trong Gia quyến trước.</p>')
+ }
+ if(tab==='offerings'||tab==='sutras'){
+  const ma=tab==='offerings',label=ma?'Tiến mã':'Tụng kinh'
+  return h[tab].map((v,i)=>{
+   const p=tab+'.'+i+'.'
+   return '<div class="row blocktitle"><strong>'+label+' '+(i+1)+'</strong>'+btn('remove:'+i,'','Trash2','icon','Xóa dòng')+'</div>'+box([field(p+'name',ma?'Loại mã':'Tên kinh'),field(p+'quantity',ma?'Số lượng':'Số bộ','1'),...(ma?[field(p+'unit','Đơn vị','kiện')]:[])])
+  }).join('')+add(ma?'Thêm loại mã':'Thêm kinh')+box([field(tab+'Note','Ghi chú '+label.toLowerCase(),'',null,false,true)])
+ }
  if(tab==='ceremony')return box([field('ceremony.place','Nơi cúng','',['',...lists.EV.slice(1)]),field('ceremony.year','Năm cúng','2026',null,true),field('ceremony.month','Tháng âm lịch','',['',...Array.from({length:12},(_,i)=>''+(i+1))]),field('ceremony.day','Ngày âm lịch','',['',...Array.from({length:30},(_,i)=>''+(i+1))]),field('ceremony.hour','Giờ cúng','',['',...hourList]),field('ceremony.main','Ngạch sớ chính'),field('ceremony.sub','Ngạch sớ phụ'),field('ceremony.note','Ghi chú lễ')])
  if(tab==='info')return box([field('label','Tên hộ','Mặc định theo tên chủ hộ'),field('group','Nhóm','Ví dụ, Lễ đầu năm'),field('notes','Ghi chú','Thông tin bổ sung',null,false,true)])+(h.source?'<details><summary>Nội dung ban đầu</summary><p>'+html(h.source)+'</p></details>':'')
  const labels={addresses:'địa chỉ',departed:'chính tiến',ancestors:'gia tiên'}
@@ -981,7 +1042,7 @@ function commit(){
  const keep=batch.filter(h=>h.checked)
  if(!keep.length)return notify('Chọn ít nhất một hộ.')
  for(let h of keep){let err=validate(h)
-  if(err){active=batch.indexOf(h);tab=err.includes('cúng')?'ceremony':h.departed.some(x=>!x.name)?'departed':h.ancestors.some(x=>!x.name)?'ancestors':'members';reviewAgain();return notify(err)}}
+  if(err){active=batch.indexOf(h);tab=err.startsWith('Tiến mã')?'offerings':err.startsWith('Tụng kinh')?'sutras':err.startsWith('Chữ Hán')?'han':err.includes('cúng')?'ceremony':h.departed.some(x=>!x.name)?'departed':h.ancestors.some(x=>!x.name)?'ancestors':'members';reviewAgain();return notify(err)}}
  const seen=new Set(db.filter(h=>h.id!==editing).map(keyOf))
  let duplicate=false
  for(let h of keep){let key=keyOf(h);if(seen.has(key))duplicate=true;seen.add(key)}
@@ -1038,8 +1099,8 @@ function importList(rows){
 function safeImport(h){
  const obj=o=>Object.fromEntries(Object.entries(o||{}).filter(([k,v])=>/^[a-zA-Z]+$/.test(k)&&['string','number','boolean'].includes(typeof v)).map(([k,v])=>[k,typeof v==='boolean'?v:String(v).slice(0,30000)]))
  let x=household()
- for(const k of ['label','group','source','notes'])x[k]=String(h[k]||'').slice(0,30000)
- for(const k of ['members','departed','addresses','ancestors'])x[k]=(h[k]||[]).map(obj)
+ for(const k of ['label','group','source','notes','offeringsNote','sutrasNote'])x[k]=String(h[k]||'').slice(0,30000)
+ for(const k of ['members','departed','addresses','ancestors','offerings','sutras'])x[k]=(h[k]||[]).map(obj)
  if(!x.addresses.length)x.addresses=[{}]
  x.ceremony=obj(h.ceremony)
  return x
@@ -1056,7 +1117,7 @@ $('importFile').onchange=async e=>{
 }
 
 function guide(){
- modal('Cách sử dụng', '<div class="guide"><h3>1. Nhập nhanh</h3><p>Bấm Nhấn để đọc hoặc gõ tên, năm sinh, giới tính và địa chỉ. Ngăn cách các hộ bằng một dòng trống hoặc nói “Hộ một”, “Hộ hai”. Tối đa 10 hộ mỗi lần.</p><blockquote>Chủ hộ Nguyễn Văn Minh 1990, vợ Trần Thị Lan 1991. Địa chỉ 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội. Nơi cúng Tự xứ. Ngày cúng 15/01/2026. Giờ cúng Thìn.</blockquote><p>Thêm mục bằng từ khóa “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990” hoặc “Chính tiến con cúng cha, Nguyễn Văn Bình, nam, tuần cúng 49 ngày”. Nếu thiếu năm sinh hãy tách mỗi người bằng dấu chấm phẩy. Nên đọc rõ từng giới tính, đơn vị hành chính và kiểm tra lại.</p><h3>2. Kiểm tra và lưu</h3><p>Bấm Tách thông tin, chọn hộ và sửa trực tiếp từng ô. Giới tính, địa danh và chữ Hán Nôm là gợi ý theo quy tắc và từ điển cũ. Ô vuông là chữ chưa tra được. Bản in tính theo công thức của sổ gốc. Tuổi mụ được ước tính theo năm cúng hoặc năm hiện tại. Ngày cúng nhập theo âm lịch.</p><h3>3. Chọn mẫu viết sớ</h3><p>Trong Sổ gia đình, chọn từ 1 đến 10 hộ rồi chọn Mẫu sớ. Chọn Xem sớ và in, bổ sung thông tin cúng nếu thiếu rồi soát từng trang. Bấm Tải PDF hoặc In sớ. Mỗi hộ dùng một tờ. Với Thổ Công và Cầu An Bản Mệnh, chọn A3S ngang 470 × 300 mm và in một mặt. Muốn chỉnh sửa bằng Excel, bấm Tải sổ Excel và đổi số hộ tại ô B1 trang Chọn.</p><h3>Quyền riêng tư</h3><p>Web lưu dữ liệu tại trình duyệt, không tự đồng bộ. Sao lưu trước khi đổi máy, đổi đường dẫn hay xóa dữ liệu duyệt web. Dịch vụ đọc tiếng Việt của trình duyệt hoặc bàn phím có thể xử lý âm thanh qua mạng. Dùng bàn phím thường nếu muốn tránh truyền giọng nói.</p></div>',btn('close','Đã hiểu','Check','btn primary'))
+ modal('Cách sử dụng · '+document.querySelector('meta[name=application-version]').content, '<div class="guide"><h3>1. Nhập nhanh</h3><p>Trong hồ sơ, mở Tiến mã hoặc Tụng kinh để thêm từng dòng. Mở Hán Nôm để xác nhận tên dùng cho bản in và PDF. Excel dùng từ điển riêng.</p><p>Bấm Nhấn để đọc hoặc gõ tên, năm sinh, giới tính và địa chỉ. Ngăn cách các hộ bằng một dòng trống hoặc nói “Hộ một”, “Hộ hai”. Tối đa 10 hộ mỗi lần.</p><blockquote>Chủ hộ Nguyễn Văn Minh 1990, vợ Trần Thị Lan 1991. Địa chỉ 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội. Nơi cúng Tự xứ. Ngày cúng 15/01/2026. Giờ cúng Thìn.</blockquote><p>Thêm mục bằng từ khóa “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990” hoặc “Chính tiến con cúng cha, Nguyễn Văn Bình, nam, tuần cúng 49 ngày”. Nếu thiếu năm sinh hãy tách mỗi người bằng dấu chấm phẩy. Nên đọc rõ từng giới tính, đơn vị hành chính và kiểm tra lại.</p><h3>2. Kiểm tra và lưu</h3><p>Bấm Tách thông tin, chọn hộ và sửa trực tiếp từng ô. Giới tính, địa danh và chữ Hán Nôm là gợi ý theo quy tắc và từ điển cũ. Ô vuông là chữ chưa tra được. Bản in tính theo công thức của sổ gốc. Tuổi mụ được ước tính theo năm cúng hoặc năm hiện tại. Ngày cúng nhập theo âm lịch.</p><h3>3. Chọn mẫu viết sớ</h3><p>Trong Sổ gia đình, chọn từ 1 đến 10 hộ rồi chọn Mẫu sớ. Chọn Xem sớ và in, bổ sung thông tin cúng nếu thiếu rồi soát từng trang. Bấm Tải PDF hoặc In sớ. Mỗi hộ dùng một tờ. Với Thổ Công và Cầu An Bản Mệnh, chọn A3S ngang 470 × 300 mm và in một mặt. Muốn chỉnh sửa bằng Excel, bấm Tải sổ Excel và đổi số hộ tại ô B1 trang Chọn.</p><h3>Quyền riêng tư</h3><p>Web lưu dữ liệu tại trình duyệt, không tự đồng bộ. Sao lưu trước khi đổi máy, đổi đường dẫn hay xóa dữ liệu duyệt web. Dịch vụ đọc tiếng Việt của trình duyệt hoặc bàn phím có thể xử lý âm thanh qua mạng. Dùng bàn phím thường nếu muốn tránh truyền giọng nói.</p></div>',btn('close','Đã hiểu','Check','btn primary'))
 }
 function phone(){
  const url=location.origin+location.pathname
@@ -1097,7 +1158,7 @@ async function action(a,b){
  case 'show':active=j;reviewAgain();break
  case 'tab':tab=b;reviewAgain();break
  case 'add':case 'remove':case 'head':{
-  const list=h[tab],cap={members:50,addresses:3,departed:4,ancestors:50}[tab]
+  const list=h[tab],cap={members:50,addresses:3,departed:4,ancestors:50,offerings:30,sutras:10}[tab]
   if(a==='add'&&list.length>=cap)return notify('Sổ gốc cho phép tối đa '+cap+' dòng ở mục này.')
   let update=()=>{
    remember();editorDirty=true
@@ -1167,7 +1228,8 @@ document.addEventListener('input',e=>{
   let keys=p.split('.'),last=keys.pop(),obj=keys.reduce((o,k)=>o[k],current());obj[last]=t.value
   if(keys[0]==='members'){
    const i=keys[1]
-   $('age'+i).innerHTML=age(obj);$('han'+i).textContent=toHan(obj.name)
+   if(last==='name'&&obj.han){delete obj.han;notify('Đã đổi tên. Hãy xác nhận lại chữ Hán Nôm.')}
+   if($('age'+i)){$('age'+i).innerHTML=age(obj);$('han'+i).textContent=obj.han||toHan(obj.name)}
    if(last==='gender')obj.guessed=false
   }
   editorDirty=true;saveDraft()

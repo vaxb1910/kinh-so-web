@@ -1,4 +1,6 @@
-# Kính Sớ
+# Kính Sớ 1.0.2
+
+Mỗi hộ có thể ghi tối đa 30 dòng Tiến mã và 10 dòng Tụng kinh. Mục Hán Nôm cho phép xác nhận tên dùng khi xem, in hoặc tải PDF. Sổ Excel dùng từ điển riêng. Chọn 300 dpi cho chữ nhỏ hoặc 225 dpi để tiết kiệm bộ nhớ.
 
 [Mở ứng dụng trên máy tính hoặc điện thoại](https://vaxb1910.github.io/kinh-so-web/)
 

@@ -147,6 +147,8 @@ textarea{display:block;resize:vertical;min-height:154px;padding:var(--space-md) 
 .extra{display:grid;gap:var(--space-md);grid-template-columns:1fr 1fr}
 #issue{color:var(--pigment-20);margin-top:var(--space-sm);font-size:14px}
 #review{scroll-margin-top:var(--space-md)}
+.proofBar select{width:auto;min-height:36px;padding:4px 8px;color:var(--accent);border:1px solid var(--line);border-radius:8px}
+@media(min-width:681px){.editor .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 8px;padding:8px 12px}.editor .tabs button{display:flex;flex-direction:row;justify-content:flex-start;white-space:normal;text-align:left;min-height:38px;padding:5px 6px;border-radius:6px;border:0}.editor .tabs button.on{background:var(--mint)}.editor .tabs svg{width:17px;height:17px;flex-shrink:0}}
 .tabs{display:flex;padding:0 var(--space-lg);gap:20px;justify-content:space-between;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--pigment-21) transparent}
 .tabs button{color:var(--pigment-22);gap:var(--space-xs);flex-direction:column;border-bottom:3px solid transparent;padding:var(--space-sm) 1px var(--space-md);font-size:13px}
 .tabs button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
