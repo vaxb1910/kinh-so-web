@@ -3163,7 +3163,10 @@ const SoPrint=(()=>{
    d.classList.add('proof')
    const canvas=$('proofCanvas'),hint=$('proofHint'),save=$('savePDF'),send=$('sendPrint')
    const quality=$('proofDpi')
-   if(innerWidth>=900&&pages.some(p=>p.ratio<.8))quality.value='300'
+   const pref='kinhso.dpi.'+f.paper,last=retrieve(pref,'')
+   quality.onchange=()=>persist(pref,quality.value)
+   if(['225','300'].includes(last))quality.value=last
+   else if(innerWidth>=900&&pages.some(p=>p.ratio<.8))quality.value='300'
    const active=()=>canvas.isConnected&&d.open
    const help='Chọn đúng khổ giấy và in ở tỷ lệ 100%. '+(pages.length>1?'Tệp gồm '+pages.length+' trang của '+selected.length+' hộ.':'')
    hint.textContent=help
@@ -3238,16 +3241,16 @@ const Team=(()=>{
   return data
  }
  async function queue(mode,items=[]){
-  const a=auth
+  const a=auth,member=s.me
   return new Promise((resolve,reject)=>{
    const r=indexedDB.open('kinhso.team.2',1)
    r.onupgradeneeded=()=>r.result.createObjectStore('pending',{keyPath:'id'})
    r.onerror=()=>reject(r.error)
    r.onsuccess=()=>{
     const db=r.result,tr=db.transaction('pending','readwrite'),store=tr.objectStore('pending')
-    for(const x of items)if(mode==='add')store.put({...x,room:a.room,member:s.me});else store.delete(x.id)
-    const read=store.getAll()
-    tr.oncomplete=()=>{db.close();resolve(read.result.filter(x=>x.room===a.room&&x.member===s.me))}
+    for(const x of items)if(mode==='add')store.put({...x,room:a.room,member});else store.delete(x.id)
+    const read=mode==='del'?null:store.getAll()
+    tr.oncomplete=()=>{db.close();resolve((read?.result||[]).filter(x=>x.room===a.room&&x.member===member))}
     tr.onabort=()=>reject(tr.error)
    }
   })
@@ -3257,14 +3260,31 @@ const Team=(()=>{
   force=force||!!warning
   warning=''
   try{
-   if(s)q=await queue()
+   const session=auth
+   if(!s){s=await api('read');if(auth!==session){s=null;return}force=true}
+   q=await queue()
+   if(q.length)force=true
+   if(q.length&&view==='team')draw()
+   let sent=0
    for(const x of q){
-    try{await api(x.op,x.d,x.id);await queue('del',[x])}
+    if(auth!==session)return
+    try{
+     await api(x.op,x.d,x.id,session)
+     if(auth!==session)return
+     await queue('del',[x]);sent++
+     if($('ksSync'))$('ksSync').textContent='Đã gửi '+sent+' / '+q.length
+    }
     catch(e){if(!e.denied)throw e;warning='Cần soát xung đột hoặc kiểm tra quyền. '+e.message}
    }
+   if(auth!==session)return
    const next=await api('read',{version:s?.version})
+   if(auth!==session)return
    if(!next.same){s=next;q=await queue();force=true}
-   else s.now=next.now
+   else{
+    if(s.tickets.some(t=>t.sheets.some(p=>p.state==='locked'&&p.until>s.now&&p.until<=next.now)))force=true
+    s.now=next.now
+    if(sent)q=await queue()
+   }
   }catch(e){
    warning=e.denied?e.message:'Chưa đồng bộ. Kiểm tra kết nối và thử lại.'
    if(e.denied){s=null;q=[];event=null}
@@ -3285,7 +3305,9 @@ const Team=(()=>{
   else{
    event=s.events.find(e=>e.id===event?.id)||s.events.at(-1)
    const admin=can('owner')
-   content=line('<strong>'+(q.length?q.length+' thay đổi chưa đồng bộ':warning?'Đang ngoại tuyến':'Đã đồng bộ')+'</strong>'+button('refresh','Đồng bộ')+button('words','Từ chung')+(admin?button('manage','Quản lý nhóm'):'')+button('access','Mã của tôi')+button('logout','Đăng xuất'))+
+   const remind=admin&&s.tickets.length&&backupDue(auth.room)
+   content=(admin&&(s.capacity>=80||remind)?line('<span class="ksWarn">'+(s.capacity>=80?'Sổ đã dùng '+s.capacity+'% ngưỡng nhận phiếu mới. Hãy chuẩn bị sổ mới. ':'')+'Nên tải bản sao lưu nhóm.</span>'+button('backup','Sao lưu nhóm')):'')+
+   line('<strong id="ksSync">'+(q.length?q.length+' thay đổi chưa đồng bộ':warning?'Đang ngoại tuyến':'Đã đồng bộ')+'</strong>'+button('refresh','Đồng bộ')+button('words','Từ chung')+(admin?button('manage','Quản lý nhóm'):'')+button('access','Mã của tôi')+button('logout','Đăng xuất'))+
    q.map(x=>box(line('<strong>'+html(x.d.h.members[0].name)+'</strong>'+button('pending','Xem bản chờ',x.id)))).join('')+
    box(line((event?select('ksEvent',s.events.map(e=>[e.id,e.name+' · '+e.date+(e.closed?' · Đã đóng':'')]),event.id,'Đợt lễ'):'<strong>Chưa có đợt lễ</strong>')+(admin?button('newEvent','Tạo đợt lễ','',!event)+(event?button('editEvent','Chỉnh đợt'):''):'')+(event&&!event.closed&&can('entry')?button('share','Chọn hộ gửi soát','',true):''))+
    (event?'<small>'+html(event.place)+' · '+html(event.hour)+' · Âm lịch '+moon(solarToLunar(event.date))+' · '+event.forms.length+' mẫu mặc định</small>':''))+
@@ -3297,10 +3319,12 @@ const Team=(()=>{
  const moon=c=>c?html([c.day,c.month,c.year].join('/')+(c.leap?' nhuận':'')):'—'
  const tickets=()=>s.tickets.filter(t=>t.event===event.id)
  function rows(){
-  const list=tickets().filter(t=>!query||fold(t.name).includes(fold(query))||String(t.num)===query)
+  const all=tickets(),counts=new Map()
+  for(const t of all)if(t.status!=='cancel'){const n=fold(t.name);counts.set(n,(counts.get(n)||0)+1)}
+  const list=all.filter(t=>!query||fold(t.name).includes(fold(query))||String(t.num)===query)
   $('ksRows').innerHTML='<small>'+list.length+' phiếu · '+list.flatMap(t=>t.sheets).filter(p=>p.state==='done').length+' tờ chờ trả</small>'+list.reverse().map(t=>{
    const a=(op,label,primary)=>button(op,label,t.id,primary)
-   const duplicate=t.h&&tickets().some(x=>x.id!==t.id&&x.status!=='cancel'&&fold(x.name)===fold(t.name))
+   const duplicate=t.h&&t.status!=='cancel'&&counts.get(fold(t.name))>1
    return box(line('<h3>#'+html(t.num)+' · '+html(t.name)+'</h3>'+(duplicate?'<span class="ksWarn">Trùng tên</span>':'')+'<span class="ksState">'+html(states[t.status]||'Đã duyệt')+'</span>')+
    (t.h?'<small>'+html(addrText(t.h.addresses[0]||{}))+' · '+t.h.members.length+' người · '+t.forms.length+' mẫu</small>':'')+
    (t.reason?'<p>'+html(t.reason)+'</p>':'')+
@@ -3311,7 +3335,7 @@ const Team=(()=>{
     const act=(o,l)=>button(o,l,p.id),mine=p.holder===s.me
     return '<div class="ksLine ksSheet"><strong>'+html(title(p.form))+'</strong>'+'<span class="ksState">'+html(states[p.state])+'</span>'+
      (can('print')?(p.state==='ready'?check(p.id,'Chọn in',chosen.has(p.id))+act('lock','Nhận in'):p.state==='locked'?
-      ((mine&&!p.issued&&p.until>s.now?act('preview','Xem và in'):'')+(p.until<=s.now?' · Hết hạn, kiểm tra giấy':'')+((mine||can('owner'))?((p.issued?act('done','Đã in giấy'):'')+act('fail','Báo lỗi')):'')):act('retry','In lại')):'')+
+      ((mine&&!p.issued&&p.until>s.now?act('preview','Xem và in'):'')+(p.until<=s.now?' · Hết hạn, kiểm tra giấy':'')+((mine||can('owner'))?((p.issued?act('done','Đã in giấy'):act('release','Trả lô'))+act('fail','Báo lỗi')):'')):act('retry','In lại')):'')+
      (can('give')&&p.state==='done'?act('give','Xác nhận giao'):'')+'</div>'
    }).join(''))
   }).join('')
@@ -3387,7 +3411,7 @@ const Team=(()=>{
    line(button('invite','Tạo mã mời','',true)+button('backup','Sao lưu')+(!s.events.length?button('restore','Khôi phục'):'')+button('purge','Xóa nhóm'))+
    '<h3>Nhật ký gần đây</h3><div class="ksList">'+s.log.slice(0,100).map(l=>'<p>'+html(new Date(l.at).toLocaleString('vi-VN')+' · '+(s.members.find(m=>m.id===l.by)?.name||'—')+' · '+(actions[l.op]||l.op)+(l.affected?.length?' · '+l.affected.length+' tờ':'')+(l.num?' #'+l.num:'')+(l.reason?' · '+l.reason:''))+'</p>').join('')+'</div>')
  }
- const actions={merge:'Gộp phiếu',add:'Tạo phiếu',edit:'Sửa phiếu',approve:'Duyệt',lock:'Nhận lô',output:'Xuất bản in',done:'In xong',give:'Trả sớ',fail:'In lỗi',retry:'In lại',cancel:'Hủy',back:'Yêu cầu sửa',event:'Cập nhật đợt',join:'Tham gia',invite:'Mời thành viên',role:'Đổi quyền',revoke:'Thu hồi quyền',create:'Tạo nhóm',restore:'Khôi phục',word:'Thêm từ',accept:'Duyệt từ'}
+ const actions={release:'Trả lô chưa xuất',merge:'Gộp phiếu',add:'Tạo phiếu',edit:'Sửa phiếu',approve:'Duyệt',lock:'Nhận lô',output:'Xuất bản in',done:'In xong',give:'Trả sớ',fail:'In lỗi',retry:'In lại',cancel:'Hủy',back:'Yêu cầu sửa',event:'Cập nhật đợt',join:'Tham gia',invite:'Mời thành viên',role:'Đổi quyền',revoke:'Thu hồi quyền',create:'Tạo nhóm',restore:'Khôi phục',word:'Thêm từ',accept:'Duyệt từ'}
  function logout(){
   localStorage.removeItem(key);auth=null;s=null;event=null;chosen.clear();warning='';query='';q=[];$('modal').close();draw()
  }
@@ -3413,7 +3437,7 @@ const Team=(()=>{
   if(op==='manage')return manage()
   if(op==='purge')return dialog('Xóa vĩnh viễn dữ liệu nhóm',input('confirm','Nhập đúng tên nhóm để xóa toàn bộ sổ chung'),async()=>{need(val('confirm')===s.name);await api('purge',{confirm:s.name});logout()},'Xóa vĩnh viễn')
   if(op==='backup')return dialog('Sao lưu toàn bộ phiếu','Tệp chứa dữ liệu riêng tư. Hãy cất ở nơi an toàn. Mã truy cập không được xuất.',async()=>{
-   const data=await api('backup');download(new Blob([JSON.stringify(data)],{type:'application/json'}),'KinhSo-Nhom-'+Date.now()+'.json');$('modal').close()
+   const data=await api('backup');download(new Blob([JSON.stringify(data)],{type:'application/json'}),'KinhSo-Nhom-'+Date.now()+'.json');persist('kinhso.backup.'+auth.room,Date.now());$('modal').close();draw()
   },'Tải bản sao')
   if(op==='restore')return dialog('Khôi phục vào sổ trống','<p>Chỉ chọn bản sao đáng tin cậy. Phiếu thuộc về chủ sổ mới. Mã nhận được đổi, lô đang in sẽ cần kiểm tra lại. Thành viên cần được mời lại.</p><input id="ksFile" type="file" accept=".json">',async()=>{
    const file=$('ksFile').files[0];need(file&&file.size<1700000)
@@ -3492,6 +3516,11 @@ const Team=(()=>{
    }
    return SoPrint.open([...new Set(items.map(({p})=>form(p.form)))],items.map(({t})=>structuredClone(t.h)),{team:true,codes:items.map(({p})=>p.form),issue:async()=>{await api('output',first);await sync(true)}})
   }
+  if(op==='release'){
+   const group=items[0].p.batch
+   const rows=tickets().flatMap(t=>t.sheets.filter(p=>p.batch===group&&p.state==='locked'&&!p.issued).map(p=>({ticket:t.id,sheet:p.id,rev:t.rev})))
+   return dialog('Trả lô chưa xuất',rows.length+' tờ chưa xuất sẽ về hàng chờ in. Các tờ đã xuất được giữ nguyên.',()=>mutate('release',{rows}),'Trả về hàng chờ')
+  }
   const reason=['fail','retry'].includes(op)
   return dialog(actions[op],'<p>'+html(items[0].t.name+' · '+title(items[0].p.form))+'</p>'+(reason?input('why','Lý do'):'Hãy kiểm tra bản giấy trước khi xác nhận.'),()=>mutate(op,{...data(),reason:reason?val('why'):undefined}),'Xác nhận')
  }
@@ -3515,7 +3544,7 @@ const Team=(()=>{
   }
  })
  function poll(){if(view==='team'&&auth&&!document.hidden&&!$('modal').open&&!document.activeElement.matches('input,select,textarea'))work(()=>sync())}
- setInterval(poll,30000);window.addEventListener('online',poll)
+ setInterval(poll,30000);window.addEventListener('online',poll);document.addEventListener('visibilitychange',poll)
  return {open(){
   const active=retrieve(key,null)
   if(active?.key!==auth?.key){s=null;event=null;q=[];chosen.clear();query=''}
@@ -3563,7 +3592,7 @@ const loadingScripts=new Map()
 function script(src){
  if(loadingScripts.has(src))return loadingScripts.get(src)
  const promise=new Promise((ok,no)=>{
- const el=document.createElement('script');el.src=src;el.onload=()=>{el.dataset.ready=src;ok()};el.onerror=()=>no(Error('Thiếu tệp '+src+'. Hãy giải nén đủ thư mục.'));document.body.append(el)})
+ const el=document.createElement('script');el.src=src;el.onload=()=>{el.dataset.ready=src;ok()};el.onerror=()=>no(Error(location.protocol==='file:'?'Thiếu tệp '+src+'. Hãy giải nén đủ thư mục.':'Chưa tải được tài nguyên. Hãy kết nối mạng và thử lại.'));document.body.append(el)})
  loadingScripts.set(src,promise)
  promise.catch(()=>loadingScripts.delete(src))
  return promise
@@ -3665,9 +3694,14 @@ function go(v){if(v!=='templates'){jobs=[];activeJob=null;onlyFav=false}if(v==='
 
 function search(ph){return '<label class="search">'+ic('Search')+'<input id="query" type="search" aria-label="Tìm" placeholder="'+ph+'" value="'+html(term)+'"></label>'}
 const cardList=(s)=>'<section class="card listing"><div class="filters">'+s+'</div><div id="results"></div></section>'
+function backupDue(k){
+ const start='kinhso.backup.'+k,when=retrieve(start,0)
+ if(!when){persist(start,Date.now());return false}
+ return Date.now()-when>=7*86400000
+}
 function recordsPage(){
  let groups=[...new Set(db.map(h=>h.group).filter(Boolean))]
- return hero('Sổ gia đình','Chọn các hộ cần viết sớ rồi tìm mẫu phù hợp.')+progressTools()+cardList(search('Tìm theo tên, địa chỉ, nhóm…')+select('groupSelect',[['','Tất cả nhóm'],...groups.map(g=>[g,g])],recordGroup,'Nhóm')+btn('new','Thêm hộ','Plus','btn primary'))
+ return hero('Sổ gia đình','Chọn các hộ cần viết sớ rồi tìm mẫu phù hợp.')+(db.length&&backupDue('local')?'<div class="ksLine ksWarn">Đã đến kỳ sao lưu. Hãy cất bản sao ở nơi riêng tư.'+btn('backup','Sao lưu ngay','Download','btn outline')+'</div>':'')+progressTools()+cardList(search('Tìm theo tên, địa chỉ, nhóm…')+select('groupSelect',[['','Tất cả nhóm'],...groups.map(g=>[g,g])],recordGroup,'Nhóm')+btn('new','Thêm hộ','Plus','btn primary'))
 }
 function templatesPage(){
  return hero('Mẫu sớ','Tìm trong 750 mẫu Quốc Ngữ, Nho và Song Ngữ.')+templateTools()+queueBar()+cardList(search('Tìm tên mẫu hoặc trang tính…')+select('book',[['','Ba phiên bản'],...Object.entries(books)],filter,'Phiên bản')+btn('go:records','Chọn hộ','UsersRound','btn pale'))
@@ -3693,7 +3727,7 @@ function listResults(){
   const res=forms.filter(v=>(!onlyFav||favorites.has(v.n))&&(!filter||v.k===filter)&&fold([v.n,v.s,v.t,books[v.k]].join(' ')).includes(q)).sort((a,b)=>Number(b.t==='Thổ Công')-Number(a.t==='Thổ Công'))
   n=res.length
   s='<div class="row picked"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span><small>Ảnh minh họa</small></div><div class="gallery">'+res.slice(start,start+size).map(v=>'<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>').join('')+'</div>'
-  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.0.0').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
+  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.0.1').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
  }else{
   const needle=q.replace(/\s/g,''),res=[],top=[]
   for(let r of Dict.words){
@@ -3711,7 +3745,7 @@ function listResults(){
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},60000)}
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.0.0')
+ await script('xem.js?v=2.0.1')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'" src="data:image/png;base64,'+png+'">').join('')+'</div>'+
@@ -3828,10 +3862,10 @@ function photoReader(){
   watch=setTimeout(()=>fail('Đọc ảnh quá lâu. Thử chọn vùng nhỏ hơn.'),300000)
   try{
    const mode=$('photoMode').value,lines=photoLines(original,crop,mode)
-   if(!window.ksWorkerCode)await script('libs.js?v=2.0.0')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.0.1')
    if(mode==='hand'&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.0.0'),script('decoder.js?v=2.0.0')])
+    await Promise.all([script('encoder.js?v=2.0.1'),script('decoder.js?v=2.0.1')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -3980,7 +4014,7 @@ $('importFile').onchange=async e=>{
 }
 
 function guide(){
- modal('Cách sử dụng · '+document.querySelector('meta[name=application-version]').content, '<div class="guide"><h3>1. Nhập nhanh</h3><p>Trong hồ sơ, mở Tiến mã hoặc Tụng kinh để thêm từng dòng. Mở Hán Nôm để xác nhận tên dùng cho bản in và PDF. Excel dùng từ điển riêng.</p><p>Bấm Nhấn để đọc hoặc gõ tên, năm sinh, giới tính và địa chỉ. Ngăn cách các hộ bằng một dòng trống hoặc nói “Hộ một”, “Hộ hai”. Tối đa 10 hộ mỗi lần.</p><blockquote>Chủ hộ Nguyễn Văn Minh 1990, vợ Trần Thị Lan 1991. Địa chỉ 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội. Nơi cúng Tự xứ. Ngày cúng 15/01/2026. Giờ cúng Thìn.</blockquote><p>Thêm mục bằng từ khóa “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990” hoặc “Chính tiến con cúng cha, Nguyễn Văn Bình, nam, tuần cúng 49 ngày”. Nếu thiếu năm sinh hãy tách mỗi người bằng dấu chấm phẩy. Nên đọc rõ từng giới tính, đơn vị hành chính và kiểm tra lại.</p><h3>2. Kiểm tra và lưu</h3><p>Bấm Tách thông tin, chọn hộ và sửa trực tiếp từng ô. Giới tính, địa danh và chữ Hán Nôm là gợi ý theo quy tắc và từ điển cũ. Ô vuông là chữ chưa tra được. Bản in tính theo công thức của sổ gốc. Tuổi mụ được ước tính theo năm cúng hoặc năm hiện tại. Ngày cúng nhập theo âm lịch.</p><h3>3. Chọn mẫu viết sớ</h3><p>Chọn các hộ trong Sổ gia đình. Để in nhiều mẫu hoặc trên 10 hộ, tích Chọn dưới từng mẫu rồi bấm Lập lô. Sau khi nhận giấy, cập nhật tiến độ trong Sổ gia đình. Chọn Xem sớ và in, bổ sung thông tin cúng nếu thiếu rồi soát từng trang. Bấm Tải PDF hoặc In sớ. Mỗi hộ dùng một tờ. Với Thổ Công và Cầu An Bản Mệnh, chọn A3S ngang 470 × 300 mm và in một mặt. Muốn chỉnh sửa bằng Excel, bấm Tải sổ Excel và đổi số hộ tại ô B1 trang Chọn.</p><h3>Quyền riêng tư</h3><p>Web lưu dữ liệu tại trình duyệt, không tự đồng bộ. Sao lưu trước khi đổi máy, đổi đường dẫn hay xóa dữ liệu duyệt web. Dịch vụ đọc tiếng Việt của trình duyệt hoặc bàn phím có thể xử lý âm thanh qua mạng. Dùng bàn phím thường nếu muốn tránh truyền giọng nói.</p></div>',btn('close','Đã hiểu','Check','btn primary'))
+ modal('Cách sử dụng · '+document.querySelector('meta[name=application-version]').content, '<div class="guide"><h3>1. Nhập nhanh</h3><p>Trong hồ sơ, mở Tiến mã hoặc Tụng kinh để thêm từng dòng. Mở Hán Nôm để xác nhận tên dùng cho bản in và PDF. Excel dùng từ điển riêng.</p><p>Bấm Nhấn để đọc hoặc gõ tên, năm sinh, giới tính và địa chỉ. Ngăn cách các hộ bằng một dòng trống hoặc nói “Hộ một”, “Hộ hai”. Tối đa 10 hộ mỗi lần.</p><blockquote>Chủ hộ Nguyễn Văn Minh 1990, vợ Trần Thị Lan 1991. Địa chỉ 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội. Nơi cúng Tự xứ. Ngày cúng 15/01/2026. Giờ cúng Thìn.</blockquote><p>Thêm mục bằng từ khóa “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990” hoặc “Chính tiến con cúng cha, Nguyễn Văn Bình, nam, tuần cúng 49 ngày”. Nếu thiếu năm sinh hãy tách mỗi người bằng dấu chấm phẩy. Nên đọc rõ từng giới tính, đơn vị hành chính và kiểm tra lại.</p><h3>2. Kiểm tra và lưu</h3><p>Bấm Tách thông tin, chọn hộ và sửa trực tiếp từng ô. Giới tính, địa danh và chữ Hán Nôm là gợi ý theo quy tắc và từ điển cũ. Ô vuông là chữ chưa tra được. Bản in tính theo công thức của sổ gốc. Tuổi mụ được ước tính theo năm cúng hoặc năm hiện tại. Ngày cúng nhập theo âm lịch.</p><h3>3. Chọn mẫu viết sớ</h3><p>Chọn các hộ trong Sổ gia đình. Để in nhiều mẫu hoặc trên 10 hộ, tích Chọn dưới từng mẫu rồi bấm Lập lô. Sau khi nhận giấy, cập nhật tiến độ trong Sổ gia đình. Chọn Xem sớ và in, bổ sung thông tin cúng nếu thiếu rồi soát từng trang. Bấm Tải PDF hoặc In sớ. Mỗi hộ dùng một tờ. Với Thổ Công và Cầu An Bản Mệnh, chọn A3S ngang 470 × 300 mm và in một mặt. Muốn chỉnh sửa bằng Excel, bấm Tải sổ Excel và đổi số hộ tại ô B1 trang Chọn.</p><h3>Quyền riêng tư</h3><p>Sổ cá nhân lưu tại trình duyệt. Chỉ hồ sơ bạn chủ động gửi vào Nhóm mới đồng bộ qua Cloudflare. Sao lưu trước khi đổi máy, đổi đường dẫn hay xóa dữ liệu duyệt web. Dịch vụ đọc tiếng Việt của trình duyệt hoặc bàn phím có thể xử lý âm thanh qua mạng. Dùng bàn phím thường nếu muốn tránh truyền giọng nói.</p></div>',btn('close','Đã hiểu','Check','btn primary'))
 }
 function phone(){
  const url=location.origin+location.pathname
@@ -4114,7 +4148,7 @@ async function action(a,b){
   });break}
  case 'backup':$('modal').close();
   if(!db.length)return notify('Chưa có hộ đã lưu để sao lưu.')
-  download(new Blob([JSON.stringify({format:'kinhso-1',households:db,words:retrieve('kinhso.words.v1',[]),favorites:[...favorites]})],{type:'application/json'}),'KinhSo-RiengTu-'+Date.now()+'.json');notify('Bản sao có dữ liệu riêng tư. Hãy cất ở nơi an toàn.');break
+  download(new Blob([JSON.stringify({format:'kinhso-1',households:db,words:retrieve('kinhso.words.v1',[]),favorites:[...favorites]})],{type:'application/json'}),'KinhSo-RiengTu-'+Date.now()+'.json');persist('kinhso.backup.local',Date.now());if(view==='records')render();notify('Bản sao có dữ liệu riêng tư. Hãy cất ở nơi an toàn.');break
  case 'import':document.body.classList.remove('menuOpen');modal('Nhập từ tệp','<p>Chọn bản sao sổ Excel đã khôi phục (.xlsx) hoặc tệp sao lưu của web (.json).</p><p>Với Excel, web đọc gia quyến, địa chỉ chính, thông tin cúng, chính tiến và gia tiên từ DANH SACH. Kiểm tra lại dữ liệu sau khi nhập. Tiến mã và tụng kinh cũng được nhập. Giữ sổ gốc để đối chiếu.</p><p>Tệp chỉ được đọc trên thiết bị này.</p>',btn('close','Đóng','','btn pale')+btn('chooseFile','Chọn tệp','FolderOpen','btn primary'));break
  case 'chooseFile':$('importFile').click();break
  case 'acceptImport':{let next=pending.concat(db);if(!persist(dbKey,next))break;db=next;pending=[];

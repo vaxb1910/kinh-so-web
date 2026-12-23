@@ -1,4 +1,4 @@
-# Kính Sớ 2.0.0
+# Kính Sớ 2.0.1
 
 Nhập từ ảnh chạy trên thiết bị. Với chữ viết tay, chọn từng dòng rồi soát kết quả. Nhập giọng nói phụ thuộc trình duyệt, hỗ trợ lệnh “xuống dòng”, “hộ tiếp theo” và “dấu phẩy”.
 
