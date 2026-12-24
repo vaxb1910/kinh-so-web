@@ -3054,21 +3054,29 @@ const SoPrint=(()=>{
     }else [w,h]=item.size.map(z=>z*scale/12700)
     if(w>0&&h>0)art.push({...item,a,b,w,h,pic:images[item.image]})
    }
-   // Leave blank styled rows out of the fitting calculation. Include shapes,
-   // the ink above and below short rows, and both sides of long footer labels.
-   let right=0,base=0,minX=0,minY=0
+   // Center the frame itself, ignoring the spreadsheet's original page offset.
+   // Keep the same coordinates within the frame at every output resolution.
+   let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity
    for(const box of cells.concat(art)){
-    const extra=box.text&&box.text.length>6&&!box.xf[4]&&!isHan.test(box.text)&&!box.xf[7]?Math.max(0,(Math.min(box.size*16,box.text.length*box.size*.62)-box.w)/2):0
-    const pad=box.text?Math.max(0,(box.size*1.18-box.h)/2):0
-    minX=Math.min(minX,box.a-extra-9)
-    minY=Math.min(minY,box.b-pad-9)
-    right=Math.max(right,box.a+box.w+extra)
-    base=Math.max(base,box.b+box.h+pad)
+    l=Math.min(l,box.a);t=Math.min(t,box.b)
+    r=Math.max(r,box.a+box.w);b=Math.max(b,box.b+box.h)
    }
-   const ratio=Math.min(1,(W-10)/(right-minX),(H-10)/(base-minY))
-   const x0=(W-(right-minX)*ratio-10)*.5
-   const y0=(H-(base-minY)*ratio-10)*.5
-   const tx=(ratio<1?x0:0)-minX*ratio,ty=(ratio<1?y0:0)-minY*ratio
+   if(!(r>l&&b>t))throw Error('Không tìm thấy nội dung in của mẫu '+f.s)
+   const cx=(l+r)/2,cy=(t+b)/2
+   let halfW=(r-l)/2,halfH=(b-t)/2
+   // Allow text to extend into adjacent blank cells without moving the frame.
+   for(const box of cells){
+    if(!box.text.trim())continue
+    const {a,b,w,h,size,text,xf}=box
+    if(text.length>6&&!xf[4]&&!isHan.test(text)&&!xf[7]&&xf[3]!==255){
+     const extra=Math.max(0,Math.min(size*16,text.length*size*.62)-w)
+     const start=xf[1]==='center'?extra/2:xf[1]==='right'?extra:0
+     halfW=Math.max(halfW,cx-a+start,a+w+extra-start-cx)
+    }
+    halfH=Math.max(halfH,Math.abs(b+h/2-cy)+size*.59)
+   }
+   const ratio=Math.min(1,(W-18)/(2*halfW),(H-18)/(2*halfH))
+   const tx=W/2-cx*ratio,ty=H/2-cy*ratio
    return {cells,art,mw,mh,W,H,ratio,tx,ty}
   })
  }
@@ -3134,21 +3142,75 @@ const SoPrint=(()=>{
    ctx.fillText(lines[i],x,y,Math.max(.5,max-.8))
   }
  }
+ // Blank portions of merged cells and transparent artwork carry no ink.
+ // Measure once at a fixed resolution so the preview and both export DPIs
+ // use the same physical offset. Retain only the offset, never the pixels.
+ const offsets=new WeakMap()
+ function inkOffset(ctx,w,h){
+  const pixels=new Uint32Array(ctx.getImageData(0,0,w,h).data.buffer)
+  let left=w,right=-1,top=h,bottom=-1
+  for(let y=0,i=0;y<h;y++){
+   for(let x=0;x<w;x++,i++){
+    const px=pixels[i]
+    if((px&255)>=237&&((px>>>8)&255)>=237&&((px>>>16)&255)>=237)continue
+    if(x<left)left=x
+    if(x>right)right=x
+    if(y<top)top=y
+    bottom=y
+   }
+  }
+  return right<0?[0,0]:[(w-1-right-left)/2,(h-1-bottom-top)/2]
+ }
+ // The gallery uses static scans, separate from the filled print layout.
+ function centerPreview(img){
+  const w=img.naturalWidth,h=img.naturalHeight
+  const cv=document.createElement('canvas')
+  cv.width=w;cv.height=h
+  try{
+   const ctx=cv.getContext('2d',{willReadFrequently:true})
+   if(!ctx)return
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h)
+   ctx.drawImage(img,0,0)
+   const [x,y]=inkOffset(ctx,w,h).map(Math.round)
+   if(!x&&!y)return
+   ctx.fillRect(0,0,w,h)
+   ctx.drawImage(img,x,y)
+   img.src=cv.toDataURL()
+  }finally{cv.width=cv.height=1}
+ }
+ function centerInk(p){
+  if(offsets.has(p))return offsets.get(p)
+  const sample=document.createElement('canvas')
+  try{
+   const ctx=sample.getContext('2d',{alpha:false,willReadFrequently:true})
+   if(!ctx)throw Error('Thiết bị thiếu bộ nhớ để căn trang in.')
+   render(sample,p,p.art.length?128:96,0,0)
+   const {width:w,height:h}=sample
+   const [x,y]=inkOffset(ctx,w,h)
+   // An integer shift keeps thin lines of scanned artwork on the same pixels.
+   const offset=p.art.length?[Math.round(x)*p.W/w,Math.round(y)*p.H/h]:[x*p.W/w,y*p.H/h]
+   offsets.set(p,offset)
+   return offset
+  }finally{sample.width=sample.height=1}
+ }
  function paint(canvas,p,dpi){
+  render(canvas,p,dpi,...centerInk(p))
+ }
+ function render(canvas,p,dpi,dx,dy){
   const {W,H,cells,art}=p
   canvas.width=Math.round(W*dpi/72);canvas.height=Math.round(H*dpi/72)
   const ctx=canvas.getContext('2d',{alpha:false})
   if(!ctx)throw Error('Thiết bị thiếu bộ nhớ. Hãy thử in từng hộ.')
   ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0)
   ctx.fillStyle='white';ctx.fillRect(0,0,W,H)
-  ctx.translate(p.tx,p.ty);ctx.scale(p.ratio,p.ratio)
+  ctx.translate(p.tx+dx,p.ty+dy);ctx.scale(p.ratio,p.ratio)
   for(const cell of cells){
    if(cell.edge.some(Boolean))borders(ctx,cell)
    drawText(ctx,cell)
   }
   for(const el of art){
    const {a,b,w,h,lines,pic}=el
-   if(pic)ctx.drawImage(pic,a,b,w,h)
+   if(pic){ctx.imageSmoothingQuality='high';ctx.drawImage(pic,a,b,w,h)}
    else if(lines){
     const rows=el.vert?Array.from(lines.join('')):lines
     const size=Math.min(h/rows.length*.93,w/Math.max(...rows.map(x=>Array.from(x).length),1))
@@ -3260,14 +3322,21 @@ const SoPrint=(()=>{
     $('proofIndex').textContent='Trang '+(n+1)+' / '+pages.length
     canvas.setAttribute('aria-label',p.form.t+', '+$('proofName').textContent+', trang '+(p.j+1))
     paint(canvas,p,128)
-    canvas.parentElement.scrollTo(0,0)
+    centerView()
     if(pages.length>1){$('proofPrev').disabled=!n;$('proofNext').disabled=n===pages.length-1}
    }
    if(pages.length>1){
     $('proofPrev').onclick=()=>{n--;show()}
     $('proofNext').onclick=()=>{n++;show()}
    }
-   $('zoomSheet').onclick=()=>{$('zoomSheet').textContent=canvas.classList.toggle('zoomed')?'Thu nhỏ':'Phóng to'}
+   function centerView(){
+    const view=canvas.parentElement
+    view.scrollTo((view.scrollWidth-view.clientWidth)/2,0)
+   }
+   $('zoomSheet').onclick=()=>{
+    $('zoomSheet').textContent=canvas.classList.toggle('zoomed')?'Thu nhỏ':'Phóng to'
+    centerView()
+   }
    async function output(printing){
     if(busy)return
     busy=quality.disabled=save.disabled=send.disabled=true
@@ -3289,7 +3358,7 @@ const SoPrint=(()=>{
    if(alive()||d.open&&$('proofCanvas'))modal('Chưa lập được sớ','<p>'+html(e.message)+'</p><p>Kiểm tra lại thông tin và thử lại. Bạn cũng có thể tải sổ Excel trong phần chọn mẫu.</p>',btn('close','Đóng','','btn pale'))
   }
  }
- return {open,load,calculate,layout,paint,artImages,encode,pdf}
+ return {open,load,calculate,layout,centerPreview,paint,artImages,encode,pdf}
 })()
 
 
@@ -3857,7 +3926,7 @@ function listResults(){
   const res=forms.filter(v=>(!onlyFav||favorites.has(v.n))&&(!filter||v.k===filter)&&fold([v.n,v.s,v.t,books[v.k]].join(' ')).includes(q)).sort((a,b)=>Number(b.t==='Thổ Công')-Number(a.t==='Thổ Công'))
   n=res.length
   s='<div class="row picked"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span><small>Ảnh minh họa</small></div><div class="gallery">'+res.slice(start,start+size).map(v=>'<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+(marked.size>0&&marked.size<=10?btn('write:'+v.n,'Viết sớ','ScrollText','btn pale directWrite'):'')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>').join('')+'</div>'
-  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.2.2').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))img.src='data:image/png;base64,'+window['preview'+k][img.dataset.thumb][0]}).catch(e=>notify(e.message))
+  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.2.3').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))loadPreview(img,window['preview'+k][img.dataset.thumb][0])}).catch(e=>notify(e.message))
  }else{
   const needle=q.replace(/\s/g,''),res=[],top=[]
   for(let r of Dict.words){
@@ -3873,13 +3942,18 @@ function listResults(){
  container.innerHTML=s+pager(n)
 }
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},60000)}
+function loadPreview(img,png){
+ img.onload=()=>{img.onload=null;SoPrint.centerPreview(img)}
+ img.src='data:image/png;base64,'+png
+}
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.2.2')
+ await script('xem.js?v=2.2.3')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
- modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'" src="data:image/png;base64,'+png+'">').join('')+'</div>'+
+ modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
  (picked.length?'<p><b>Xuất '+picked.length+' hộ</b> / '+html(picked.map(nameOf).join(', '))+'</p><p>Mỗi hộ in trên một tờ. Bạn có thể tải cả sổ Excel nếu muốn chỉnh sửa.</p>':'<p>Chọn hộ trong Sổ gia đình trước khi xuất tệp viết sớ.</p>'),btn('close','Đóng','','btn pale')+(picked.length?btn('export:'+n,'Tải sổ Excel','FileDown','btn outline')+btn('proof:'+n,'Xem sớ và in','','btn primary'):btn('selectHouse','Chọn hộ','UsersRound','btn primary')),true)
+ document.querySelectorAll('#modal .preview img').forEach((img,i)=>loadPreview(img,window['preview'+v.k][v.n][i]))
 }
 function keyOf(h){let p=h.members[0];return fold((p?.name||'')+' '+(p?.year||'')+' '+addrText(h.addresses[0]))}
 function commit(compose=false){
@@ -3993,10 +4067,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.2.2')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.2.3')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.2.2'),script('decoder.js?v=2.2.2')])
+    await Promise.all([script('encoder.js?v=2.2.3'),script('decoder.js?v=2.2.3')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4563,7 +4637,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.2.2",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.2.3",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{

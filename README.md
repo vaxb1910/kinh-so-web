@@ -1,4 +1,4 @@
-# Kính Sớ 2.2.2
+# Kính Sớ 2.2.3
 
 Trong **Dữ liệu → Cài đặt và ngoại tuyến**, kiểm tra trạng thái ứng dụng, cài lên thiết bị và tải gói in trước khi mất mạng. Hãy mở ứng dụng đã cài khi còn mạng để chuẩn bị các gói. Sao lưu riêng dữ liệu cá nhân và nhóm.
 

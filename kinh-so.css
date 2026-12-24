@@ -288,8 +288,8 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
 .proofInfo,.proofBar{justify-content:space-between;font-size:14px}
 .proofInfo strong{font-size:16px;overflow-wrap:anywhere}
 .sheetView{border:1px solid var(--line);margin:12px 0;max-height:57dvh;overflow:auto;background:#eeeae2;overscroll-behavior:contain}
-.sheetView canvas{display:block;margin:auto;width:100%;max-width:88vh;height:auto}
-.sheetView canvas.zoomed{width:max(165%,1300px);max-width:none}
+.sheetView canvas{display:block;margin:auto;width:auto;max-width:100%;height:auto;max-height:calc(57dvh - 2px)}
+.sheetView canvas.zoomed{width:max(165%,1300px);max-width:none;max-height:none}
 .proofBar .btn{min-height:34px;padding:6px 12px}
 .proofSteps .btn{font-size:22px}
 .proofWarn{color:#902d24}
@@ -299,7 +299,6 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
  .wide .modalFoot .btn{font-size:13px;padding:9px 11px;flex:auto}
  .wide .modalFoot .btn.pale{display:none}
  .proofInfo{gap:5px;align-items:flex-start;flex-direction:column}
- .sheetView canvas{max-width:none}
  .proofSteps{gap:5px}
  .proof .modalBody{padding:14px 12px}
  .proofBar .btn{min-height:40px}
