@@ -2365,7 +2365,12 @@ function numbers(s){
   return day>=1&&day<=31&&month>=1&&month<=12?cue+day+'/'+month+'/'+y+(leap||''):m
  })
 }
+function ceremonyPlace(value){
+ if(typeof value!=='string')return value
+ return value.normalize('NFC').replace(/(?<![\p{L}\p{M}\d])đền[ \t]+hùng(?![\p{L}\p{M}\d])/giu,'Đền Hùng')
+}
 function normalizeNames(raw,households){
+ raw=raw.normalize('NFC').replace(/((?:nơi cúng|cúng tại)\s*:?\s*)đền[ \t]+hùng(?![\p{L}\p{M}\d])/giu,'$1Đền Hùng')
  const names=new Map()
  for(const h of households)for(const m of h.members){
   if(!m.name?.includes(' ')||m.name.length>350||!/^[\p{L}\p{M} -]+$/u.test(m.name))continue
@@ -2471,7 +2476,7 @@ function parseOne(raw){
   if(!v)continue
   if(k==='address')h.addresses.push(address(v))
   if(['departed','ancestors'].includes(k))h[k].push(...v.split(/\s*;\s*/).filter(Boolean).map(t=>deceased(t,k==='ancestors')))
-  if(k==='place')h.ceremony.place=v
+  if(k==='place')h.ceremony.place=ceremonyPlace(v)
   if(k==='hour')h.ceremony.hour=normalizeHour(v)||v
   if(k==='date'){h.ceremony.leap=/nhuận/i.test(v);const nums=v.match(/\d+/g)||[];[h.ceremony.day,h.ceremony.month,h.ceremony.year]=nums;if(!nums.length)h.notes+=' Ngày cúng '+v}
   if(k==='notes')h.notes+=v
@@ -2606,7 +2611,7 @@ function toCells(h,n,k='Qu'){
   put(71,i,a.type);put(72,i,a.note)
  })
  let v=h.ceremony
- ;[v.place,v.year,v.month,v.day,v.hour,v.main,...(offset?[v.sub]:[]),v.note].forEach((a,i)=>put(74+i,0,a,i>=1&&i<=3))
+ ;[ceremonyPlace(v.place),v.year,v.month,v.day,v.hour,v.main,...(offset?[v.sub]:[]),v.note].forEach((a,i)=>put(74+i,0,a,i>=1&&i<=3))
  h.departed.forEach((v,j)=>{
   let [day,month,year]=(v.death||'').split(/[-/.]/)
   if(day?.length===4&&!month){year=day;day=''}
@@ -2675,6 +2680,12 @@ async function makeWorkbook(list,tmpl){
  let k=tmpl.k
  await script('mau-'+k+'.js')
  const z=await JSZip.loadAsync(window['book'+k],{base64:true})
+ // Correct the validation list in the exported copy, preserving the original book.
+ const shared='xl/sharedStrings.xml'
+ if(k==='Qu'&&z.file(shared)){
+  const strings=await z.file(shared).async('string')
+  z.file(shared,strings.replace('<t>đền hùng</t>','<t>Đền Hùng</t>'))
+ }
  const {xml,sheet}=await workbookInfo(z), ds=sheet('DANH SACH'),target=sheet(tmpl.s),ch=sheet('Chọn')
  let rows={}
  list.forEach((h,n)=>{for(const [r,v]of Object.entries(toCells(h,n,k)))Object.assign(rows[r]??={},v)})
@@ -2737,6 +2748,7 @@ async function readWorkbook(file){
   // Older web exports used the Quốc Ngữ positions even in Nho and Song Ngữ.
   const d=offset||g(81)||g(92)||g(151,1)?1:0
   ;['place','year','month','day','hour','main',...(d?['sub']:[]),'note'].forEach((k,n)=>h.ceremony[k]=g(n+74))
+  h.ceremony.place=ceremonyPlace(h.ceremony.place)
   const get=(r,j)=>g(r-1+d,j)
   for(let j=0;j<4;j++)if(get(84,j))h.departed.push({name:get(84,j),sponsor:get(83,j),gender:title(get(85,j)),year:get(86,j),death:[get(89,j),get(88,j),get(87,j)].filter(Boolean).join('/'),hour:get(90,j),week:get(91,j),role:get(92,j),burial:get(94,j)})
   for(let r=101+d;r<=150+d;r++)if(g(r,1))h.ancestors.push({role:g(r),name:g(r,1),death:g(r,2),burial:g(r,3)})
@@ -3457,7 +3469,7 @@ const Team=(()=>{
    line('<strong id="ksSync">'+(q.length?q.length+' thay đổi chưa đồng bộ':warning?'Đang ngoại tuyến':'Đã đồng bộ')+'</strong>'+button('refresh','Đồng bộ')+button('words','Từ chung')+(admin?button('manage','Quản lý nhóm'):'')+button('access','Mã của tôi')+button('logout','Đăng xuất'))+
    q.map(x=>box(line('<strong>'+html(x.d.h.members[0].name)+'</strong>'+button('pending','Xem bản chờ',x.id)))).join('')+
    box(line((event?select('ksEvent',s.events.map(e=>[e.id,e.name+' · '+e.date+(e.closed?' · Đã đóng':'')]),event.id,'Đợt lễ'):'<strong>Chưa có đợt lễ</strong>')+(admin?button('newEvent','Tạo đợt lễ','',!event)+(event?button('editEvent','Chỉnh đợt'):''):'')+(event&&!event.closed&&can('entry')?button('share','Chọn hộ gửi soát','',true):''))+
-   (event?'<small>'+html(event.place)+' · '+html(event.hour)+' · Âm lịch '+moon(solarToLunar(event.date))+' · '+event.forms.length+' mẫu mặc định</small>':''))+
+   (event?'<small>'+html(ceremonyPlace(event.place))+' · '+html(event.hour)+' · Âm lịch '+moon(solarToLunar(event.date))+' · '+event.forms.length+' mẫu mặc định</small>':''))+
    (event?line('<input id="ksFind" type="search" aria-label="Tìm theo tên hoặc số phiếu" placeholder="Tìm tên hoặc số phiếu" value="'+html(query)+'">'+(can('give')?button('lookup','Tra mã nhận'):'')+(can('print')?button('batch','Nhận lô in'):'') )+'<div id="ksRows" class="ksTeam"></div>':'')
   }
   $('app').innerHTML=top+'<div class="ksTeam">'+status+content+'</div>'
@@ -3494,7 +3506,7 @@ const Team=(()=>{
  function filterForms(){$('ksFilter').oninput=()=>{for(const l of $('ksForms').children)l.hidden=!fold(l.textContent).includes(fold(val('Filter')))}}
  function selected(){const a=forms.filter(f=>$('ks'+f.n).checked).map(f=>f.n);need(a.length&&a.length<=30,'Chọn từ 1 đến 30 mẫu.');return a}
  const hanFor=m=>m.han||s.words.find(w=>w.ok&&w.word===m.name)?.han||toHan(m.name)
- const info=h=>'<p>'+h.members.map(m=>html([m.role,m.name,m.gender,m.year,hanFor(m).includes('□')?nameReading(m.name):hanFor(m)].filter(Boolean).join(' · '))).join('<br>')+'</p><p>'+h.addresses.map(a=>html(addrText(a))).join('<br>')+'</p><p>'+html(h.ceremony.place)+' · '+moon(h.ceremony)+' · '+html(h.ceremony.hour)+'</p>'+['ancestors','departed','offerings','sutras'].map(k=>h[k].map(o=>'<p>'+html(Object.values(o).join(' · '))+'</p>').join('')).join('')
+ const info=h=>'<p>'+h.members.map(m=>html([m.role,m.name,m.gender,m.year,hanFor(m).includes('□')?nameReading(m.name):hanFor(m)].filter(Boolean).join(' · '))).join('<br>')+'</p><p>'+h.addresses.map(a=>html(addrText(a))).join('<br>')+'</p><p>'+html(ceremonyPlace(h.ceremony.place))+' · '+moon(h.ceremony)+' · '+html(h.ceremony.hour)+'</p>'+['ancestors','departed','offerings','sutras'].map(k=>h[k].map(o=>'<p>'+html(Object.values(o).join(' · '))+'</p>').join('')).join('')
  const detail=t=>info(t.h)+'<p>'+t.forms.map(n=>html(title(n))).join('<br>')+'</p>'
  function cleanHome(x){
   const h=safeImport(x)
@@ -3515,7 +3527,7 @@ const Team=(()=>{
     const picked=list.filter((_,i)=>$('ksh'+i).checked)
     need(e&&picked.length&&$('ksconsent').checked,'Chọn hộ và xác nhận chia sẻ.')
     const items=picked.map(x=>{
-     const h=cleanHome(x),c=h.ceremony,base={...solarToLunar(e.date),hour:e.hour,place:e.place}
+     const h=cleanHome(x),c=h.ceremony,base={...solarToLunar(e.date),hour:e.hour,place:ceremonyPlace(e.place)}
      h.ceremony=$('kskeep').checked?{...base,...c}:{...c,...base}
      need(!validate(h),validate(h))
      const map='ks.home.'+auth.room+'.'+x.id
@@ -3530,7 +3542,8 @@ const Team=(()=>{
   const fields=[]
   function fieldGroup(obj,labels){
    return '<div class="ksPair">'+Object.entries(labels).map(([k,label])=>{
-    const id='f'+fields.length;fields.push(()=>obj[k]=val(id));return input(id,label,obj[k])
+    const id='f'+fields.length;const format=v=>k==='place'?ceremonyPlace(v):v
+    fields.push(()=>obj[k]=format(val(id)));return input(id,label,format(obj[k]))
    }).join('')+'</div>'
   }
   dialog('Sửa phiếu #'+t.num,h.members.map(m=>fieldGroup(m,{name:'Họ tên',han:'Hán Nôm',year:'Năm sinh',gender:'Giới tính',role:'Xưng hô'})+
@@ -3607,10 +3620,10 @@ const Team=(()=>{
   if(op==='accept')return mutate(op,{word:v})
   if(op==='newEvent'||op==='editEvent'){
    const e=op==='editEvent'?event:{}
-   dialog('Đợt lễ',input('title','Tên đợt lễ',e.name)+input('date','Ngày dương lịch',e.date,'date')+input('place','Nơi cúng',e.place)+select('ksHour',hourList.map(h=>[h,h]),e.hour,'Giờ cúng')+
+   dialog('Đợt lễ',input('title','Tên đợt lễ',e.name)+input('date','Ngày dương lịch',e.date,'date')+input('place','Nơi cúng',ceremonyPlace(e.place))+select('ksHour',hourList.map(h=>[h,h]),e.hour,'Giờ cúng')+
     (e.id?check('closed','Đóng nhận phiếu',e.closed):'')+picker(e.forms||[]),async()=>{
      need(val('title')&&val('place')&&val('Hour')&&solarToLunar(val('date')))
-     event=e;await mutate('event',{event:e.id,rev:e.rev,name:val('title'),date:val('date'),place:val('place'),hour:val('Hour'),closed:!!$('ksclosed')?.checked,forms:selected()})
+     event=e;await mutate('event',{event:e.id,rev:e.rev,name:val('title'),date:val('date'),place:ceremonyPlace(val('place')),hour:val('Hour'),closed:!!$('ksclosed')?.checked,forms:selected()})
     },'Lưu đợt lễ')
    return filterForms()
   }
@@ -3720,6 +3733,7 @@ function retrieve(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{s
 function persist(k,x){try{localStorage.setItem(k,JSON.stringify(x));return true}catch{storeOK=false;notify('Không lưu được trên trình duyệt. Hãy sao lưu ngay.');return false}}
 const blank=()=>{const h=household();h.members=[{role:'Chủ hộ'}];return h}
 let db=retrieve(dbKey,[]),draft=retrieve(draftKey,{}),batch=draft.batch?.length?draft.batch:[blank()],raw=draft.raw||'',active=0,tab='members',view='entry',marked=new Set,selectedBook='Qu',filter='',previewKey='Qu',page=0,term='',cat='',recordGroup='',editorDirty=!!draft.dirty,reco,editing=draft.editing||'',pending=[],undo=[],redo=[]
+for(const h of [...db,...batch])if(h?.ceremony?.place)h.ceremony.place=ceremonyPlace(h.ceremony.place)
 const current=()=>batch[active],nameOf=h=>h.label||h.members[0]?.name||'Hộ chưa đặt tên'
 let parsedText=draft.parsed===false?'':batch.some(h=>h.source)?raw:''
 function needsParse(){return !!raw.trim()&&raw!==parsedText}
@@ -3926,7 +3940,7 @@ function listResults(){
   const res=forms.filter(v=>(!onlyFav||favorites.has(v.n))&&(!filter||v.k===filter)&&fold([v.n,v.s,v.t,books[v.k]].join(' ')).includes(q)).sort((a,b)=>Number(b.t==='Thổ Công')-Number(a.t==='Thổ Công'))
   n=res.length
   s='<div class="row picked"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span><small>Ảnh minh họa</small></div><div class="gallery">'+res.slice(start,start+size).map(v=>'<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+(marked.size>0&&marked.size<=10?btn('write:'+v.n,'Viết sớ','ScrollText','btn pale directWrite'):'')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>').join('')+'</div>'
-  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.2.3').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))loadPreview(img,window['preview'+k][img.dataset.thumb][0])}).catch(e=>notify(e.message))
+  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.2.4').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))loadPreview(img,window['preview'+k][img.dataset.thumb][0])}).catch(e=>notify(e.message))
  }else{
   const needle=q.replace(/\s/g,''),res=[],top=[]
   for(let r of Dict.words){
@@ -3948,7 +3962,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.2.3')
+ await script('xem.js?v=2.2.4')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4067,10 +4081,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.2.3')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.2.4')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.2.3'),script('decoder.js?v=2.2.3')])
+    await Promise.all([script('encoder.js?v=2.2.4'),script('decoder.js?v=2.2.4')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4247,6 +4261,7 @@ function safeImport(h){
  x.requests=Array.isArray(h.requests)?h.requests.filter(v=>typeof v==='string').slice(0,10):[]
  x.progress=stateOf(h);x.updated=Number(h.updated)||Date.now()
  x.ceremony=obj(h.ceremony)
+ if(x.ceremony.place)x.ceremony.place=ceremonyPlace(x.ceremony.place)
  return x
 }
 $('importFile').onchange=async e=>{
@@ -4637,7 +4652,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.2.3",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.2.4",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
