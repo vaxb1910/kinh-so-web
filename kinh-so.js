@@ -3773,6 +3773,7 @@ function dataMenu(){
 }
 function hero(title,sub,help=false){return '<div class="hero"><div class="sky"></div><div class="hero-text"><div class="headingLine"><h1>'+title+'</h1>'+(help?btn('help','Cách dùng','CircleHelp','howTo'):'')+'</div><p>'+sub+'</p></div></div>'}
 function render(){
+ stopGallery()
  nav();term=term||'';if(view==='team')return Team.open()
  $('app').innerHTML=({entry:entryPage,records:recordsPage,templates:templatesPage,dict:dictPage})[view]()
  if(view!=='entry')listResults()
@@ -3929,7 +3930,83 @@ function pager(n){
  return pages<=1?'':'<div class="pages">'+btn('prev','','ChevronLeft','icon','Trang trước',page===0)+'<span>Trang '+(page+1)+' / '+pages+'</span>'+btn('next','','ChevronRight','icon','Trang sau',page+1>=pages)+'</div>'
 }
 function matchingRecords(){return db.filter(h=>(!statusFilter||stateOf(h)===statusFilter)&&(!dayFilter||h.updated&&localDay(h.updated)===dayFilter)&&(!recordGroup||recordGroup===h.group)&&fold([h.label,h.group,...h.members.map(m=>m.name),...h.addresses.map(addrText)].join(' ')).includes(fold(term)))}
+const modeKey='kinhso.templates.mode'
+let continuous=retrieve(modeKey,'pages')==='scroll',thumbObserver,moreObserver,showMore
+function stopGallery(){
+ thumbObserver?.disconnect()
+ moreObserver?.disconnect()
+ thumbObserver=moreObserver=showMore=null
+}
+function templateTile(v){
+ return '<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+(marked.size>0&&marked.size<=10?btn('write:'+v.n,'Viết sớ','ScrollText','btn pale directWrite'):'')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>'
+}
+function showGallery(res){
+ const grid=document.querySelector('#results .gallery'),end=$('galleryEnd')
+ const lazy=continuous&&'IntersectionObserver' in window
+ let count=continuous?0:page*size
+ const libraries=new Map()
+ function showImage(img){
+  const id=img.dataset.thumb,k=id.split('-')[0]
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.2.5').catch(e=>{notify(e.message);libraries.delete(k)}))
+  libraries.get(k).then(()=>{
+   const png=window['preview'+k]?.[id]?.[0]
+   if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
+  })
+ }
+ if(lazy){
+  thumbObserver=new IntersectionObserver(entries=>{
+   for(const {target:img,isIntersecting} of entries){
+    if(!img.isConnected)continue
+    if(isIntersecting){img.dataset.visible='1';showImage(img)}
+    else{delete img.dataset.visible;img.onload=null;img.removeAttribute('src')}
+   }
+  },{rootMargin:'900px 0px'})
+  moreObserver=new IntersectionObserver(entries=>{
+   if(end.isConnected&&entries.some(e=>e.isIntersecting))append(count+size)
+  },{rootMargin:'360px 0px'})
+ }
+ function append(limit){
+  const slice=res.slice(count,limit)
+  if(!slice.length)return
+  const previous=grid.childElementCount
+  grid.insertAdjacentHTML('beforeend',slice.map(templateTile).join(''))
+  count+=slice.length
+  for(let i=previous;i<grid.childElementCount;i++){
+   const img=grid.children[i].querySelector('img')
+   if(lazy)thumbObserver.observe(img)
+   else{img.dataset.visible='1';showImage(img)}
+  }
+  if(!continuous){
+   end.innerHTML=pager(res.length)
+   if(end.firstChild)end.firstChild.insertAdjacentHTML('beforeend',btn('galleryMode:scroll','Cuộn liên tục','','link'))
+   return
+  }
+  page=Math.ceil(count/size)-1
+  const more=count<res.length
+  end.innerHTML='<div class="pages galleryFoot"><span role="status">Đã hiện '+count+' / '+res.length+' mẫu</span>'+
+   (more?btn('moreTemplates','Xem thêm','','btn pale'):'')+btn('galleryMode:pages','Phân trang','','link')+'</div>'
+  moreObserver?.disconnect()
+  if(more)moreObserver?.observe(end)
+ }
+ showMore=()=>append(count+size)
+ append((page+1)*size)
+}
+function changeGalleryMode(mode){
+ const scroll=mode==='scroll'
+ if(scroll===continuous)return
+ const tiles=document.querySelectorAll('#results .ksTile')
+ const index=Math.max(0,Array.from(tiles).findIndex(el=>el.getBoundingClientRect().bottom>0))
+ const anchor=tiles[index],top=anchor?.getBoundingClientRect().top
+ if(!scroll)page=Math.floor(index/size)
+ const target=scroll?page*size+index:index%size
+ continuous=scroll
+ persist(modeKey,mode)
+ render()
+ const tile=document.querySelectorAll('#results .ksTile')[target]
+ if(tile&&anchor)window.scrollBy(0,tile.getBoundingClientRect().top-top)
+}
 function listResults(){
+ stopGallery()
  const container=$('results'),q=fold(term),start=page*size
  let s='',n=0
  if(view==='records'){
@@ -3939,8 +4016,15 @@ function listResults(){
  }else if(view==='templates'){
   const res=forms.filter(v=>(!onlyFav||favorites.has(v.n))&&(!filter||v.k===filter)&&fold([v.n,v.s,v.t,books[v.k]].join(' ')).includes(q)).sort((a,b)=>Number(b.t==='Thổ Công')-Number(a.t==='Thổ Công'))
   n=res.length
-  s='<div class="row picked"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span><small>Ảnh minh họa</small></div><div class="gallery">'+res.slice(start,start+size).map(v=>'<div class="ksTile">'+btn('preview:'+v.n,'<div class="printImage"><img data-thumb="'+v.n+'" alt="Mẫu '+html(v.s)+'"></div><strong>'+html(v.t)+'</strong><small>'+books[v.k]+' / '+v.paper+' / 1 trang</small>','','printCard')+(marked.size>0&&marked.size<=10?btn('write:'+v.n,'Viết sớ','ScrollText','btn pale directWrite'):'')+'<div class="ksTools">'+btn('fav:'+v.n,favorites.has(v.n)?'★ Bỏ thích':'☆ Yêu thích','','link')+'<label><input type="checkbox" data-form="'+v.n+'" '+(basket.has(v.n)?'checked':'')+'> Chọn '+v.n+'</label></div></div>').join('')+'</div>'
-  for(const k of new Set(res.slice(start,start+size).map(v=>v.k)))script('xem.js?v=2.2.4').then(()=>{for(let img of document.querySelectorAll('img[data-thumb^="'+k+'-"]'))loadPreview(img,window['preview'+k][img.dataset.thumb][0])}).catch(e=>notify(e.message))
+  page=Math.min(page,Math.max(0,Math.ceil(n/size)-1))
+  const scrolling=continuous&&n>size
+  s='<div class="row picked'+(scrolling?' scrollHeader':'')+'"><span>'+n+' mẫu / '+marked.size+' hộ đã chọn</span>'+
+   (scrolling?btn('topTemplates','Về đầu','','link'):'<small>Ảnh minh họa</small>')+'</div>'
+  if(n){
+   container.innerHTML=s+'<div class="gallery"></div><div id="galleryEnd"></div>'
+   showGallery(res)
+   return
+  }
  }else{
   const needle=q.replace(/\s/g,''),res=[],top=[]
   for(let r of Dict.words){
@@ -3962,7 +4046,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.2.4')
+ await script('xem.js?v=2.2.5')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4081,10 +4165,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.2.4')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.2.5')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.2.4'),script('decoder.js?v=2.2.4')])
+    await Promise.all([script('encoder.js?v=2.2.5'),script('decoder.js?v=2.2.5')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4281,7 +4365,7 @@ function guide(){
  const steps=[
   ['Nhập cả hộ trong một đoạn','Gõ, dán, nhấn mic hoặc chọn <b>Nhập từ ảnh</b>. Thử câu sau.'],
   ['Bấm Tách thông tin','Ví dụ trên cho <b>1 hộ, 2 người và 1 địa chỉ</b>. Mỗi người nằm trên một dòng trong Gia quyến. Kiểm tra họ tên, giới tính, năm sinh và Hán Nôm. Bấm <b>Sửa</b> cạnh địa chỉ để chỉnh lại.'],
-  ['Lưu hộ hoặc viết sớ ngay','Bấm <b>Lưu và chọn mẫu</b> để viết tiếp. Nếu chỉ muốn cất hồ sơ, bấm <b>Lưu hộ</b>. Lần sau vào <b>Sổ gia đình</b> và bấm <b>Viết sớ</b> cạnh tên hộ.'],
+  ['Lưu hộ hoặc viết sớ ngay','Bấm <b>Lưu và chọn mẫu</b> để viết tiếp. Nếu chỉ muốn cất hồ sơ, bấm <b>Lưu hộ</b>. Lần sau vào <b>Sổ gia đình</b> và bấm <b>Viết sớ</b> cạnh tên hộ. Trong <b>Mẫu sớ</b>, chọn <b>Phân trang</b> hoặc <b>Cuộn liên tục</b> để xem thêm mẫu.'],
   ['Chọn mẫu, xem và in','Tìm tên mẫu, ví dụ <b>Thổ Công</b>. Bấm <b>Viết sớ</b> dưới mẫu phù hợp. Bổ sung ngày âm, giờ và nơi cúng nếu được hỏi. Soát bản đã điền rồi chọn <b>Tải PDF</b> hoặc <b>In sớ</b>. Chọn đúng khổ giấy và tỷ lệ 100%.']
  ]
  const topics=[
@@ -4350,7 +4434,15 @@ async function action(a,b){
  case 'fav':{
   const next=new Set(favorites)
   if(next.has(b))next.delete(b);else next.add(b)
-  if(persist(favKey,[...next])){favorites=next;if(onlyFav)page=0;render();$('query').value=term}
+  if(persist(favKey,[...next])){
+   favorites=next
+   if(onlyFav){if(!continuous)page=0;listResults()}
+   else{
+    const item=document.querySelector('[data-act="fav:'+CSS.escape(b)+'"]')
+    if(item)item.textContent=favorites.has(b)?'★ Bỏ thích':'☆ Yêu thích'
+    document.querySelector('[data-act="onlyFav"]').textContent='★ Yêu thích ('+favorites.size+')'
+   }
+  }
   break}
  case 'onlyFav':onlyFav=!onlyFav;page=0;term='';filter='';render();break
  case 'photo':photoReader();break
@@ -4420,6 +4512,9 @@ async function action(a,b){
  case 'delete':ask('Xóa hộ gia đình?','Xóa '+nameOf(db.find(h=>h.id===b))+' khỏi trình duyệt này. Tệp Excel cũ vẫn giữ nguyên.',()=>{const next=db.filter(x=>x.id!==b);if(persist(dbKey,next)){db=next;marked.delete(b);page=0;nav();listResults()}},'Xóa hộ');break
  case 'compose':marked=new Set([b]);go('templates');break
  case 'selectHouse':$('modal').close();go('records');break
+ case 'galleryMode':changeGalleryMode(b);break
+ case 'moreTemplates':showMore?.();break
+ case 'topTemplates':window.scrollTo(0,0);document.querySelector('.galleryModes [aria-pressed=true]')?.focus({preventScroll:true});break
  case 'prev':case 'next':page+=a==='prev'?-1:1;listResults();window.scrollTo(0,0);break
  case 'preview':await preview(b);break
  case 'write':await action('proof',b);break
@@ -4643,7 +4738,10 @@ function reviewOutput(list,run){
 }
 function templateTools(){
  const requests=[...new Set(db.filter(h=>marked.has(h.id)).flatMap(h=>h.requests||[]))]
- return '<div class="ksBar">'+btn('onlyFav',onlyFav?'Hiện tất cả':'★ Yêu thích ('+favorites.size+')','','btn pale')+requests.map(t=>btn('suggest:'+encodeURIComponent(t),'Tìm '+html(t),'','btn outline')).join('')+'</div>'
+ const modes='<div class="galleryModes" role="group" aria-label="Cách xem mẫu sớ">'+
+  '<button type="button" data-act="galleryMode:pages" aria-pressed="'+!continuous+'">Phân trang</button>'+
+  '<button type="button" data-act="galleryMode:scroll" aria-pressed="'+continuous+'">Cuộn liên tục</button></div>'
+ return '<div class="ksBar">'+btn('onlyFav',onlyFav?'Hiện tất cả':'★ Yêu thích ('+favorites.size+')','','btn pale')+requests.map(t=>btn('suggest:'+encodeURIComponent(t),'Tìm '+html(t),'','btn outline')).join('')+modes+'</div>'
 }
 
 render()
@@ -4652,7 +4750,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.2.4",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.2.5",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{

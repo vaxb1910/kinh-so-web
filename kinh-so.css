@@ -180,6 +180,20 @@ summary{cursor:pointer}.batch{margin:0 0 var(--space-md);padding:var(--space-md)
 .picked{padding:var(--space-sm) var(--space-lg);background:var(--pigment-25);color:var(--pigment-32);font-size:13px}.picked .btn{min-height:36px;padding:var(--space-xs) var(--space-sm);font-size:13px}
 .rec,.word{padding:var(--space-md) var(--space-lg);border-top:1px solid var(--line);gap:20px}.rcontent{flex:1;overflow-wrap:anywhere}.rec strong,.rec span{display:block}.rec span{font-size:13px;margin:var(--space-2xs) 0}
 .pages{padding:var(--space-md);justify-content:center;border-top:1px solid var(--line)}
+.galleryModes{display:flex;gap:3px;padding:3px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-left:auto}
+.galleryModes button{flex:1;min-height:38px;padding:7px 14px;border-radius:9px;font-size:14px;color:var(--muted)}
+.galleryModes button[aria-pressed=true]{background:var(--mint);color:var(--accent);font-weight:600}
+.listing:has(.scrollHeader){overflow:clip}
+.listing .scrollHeader{position:sticky;top:0;z-index:2;padding-block:4px;border-bottom:1px solid var(--line);justify-content:space-between}
+.scrollHeader button{min-height:38px}
+#galleryEnd .pages{flex-wrap:wrap;gap:8px 12px;font-size:14px}
+#galleryEnd .link{min-height:40px}
+@media(max-width:540px){
+ .galleryModes{width:100%}
+ .galleryModes button{padding:6px 8px;min-height:41px}
+ #galleryEnd .pages{padding:12px 8px;gap:4px 8px}
+ #galleryEnd .pages:not(.galleryFoot) .link{flex-basis:100%}
+}
 .gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:20px;gap:var(--space-md)}
 .printCard{flex-direction:column;gap:var(--space-2xs);white-space:normal;border-bottom:1px solid var(--line);overflow:hidden;align-items:stretch;text-align:left;justify-content:flex-start;padding:var(--space-sm) var(--space-sm) var(--space-sm)}
 .printCard:hover{border-color:var(--accent);background:var(--pigment-33)}
