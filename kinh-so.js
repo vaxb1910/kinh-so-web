@@ -2771,6 +2771,8 @@ async function readWorkbook(file){
 // It never executes JavaScript from a workbook or an imported profile.
 const SoCalc=(()=>{
  const stride=20000
+ // The workbook's relationship dictionary uses the literary forms for these two entries.
+ const relationshipAliases=new Map([['contrai','namtử'],['congái','nữtử']])
  const col=s=>[...s].reduce((a,c)=>26*a+c.charCodeAt(0)-64,0)
  const low=v=>String(v).toLowerCase().normalize('NFC')
  const error=reason=>{throw new Error(reason)}
@@ -2951,7 +2953,15 @@ const SoCalc=(()=>{
     case 'COLUMNS':{const r=range(a[0],c);return r[3]-r[1]+1}
     case 'INDEX':{const [t,x,y]=range(a[0],c);return get(t,x+u(2,1)-1,y+u(1)-1)}
     case 'MATCH':return lookup(arg(0),range(a[1],c),1,false,'match')
-    case 'VLOOKUP':case 'HLOOKUP':return lookup(arg(0),range(a[1],c),u(2),op==='HLOOKUP')
+    case 'VLOOKUP':case 'HLOOKUP':{
+     const value=arg(0), table=range(a[1],c), index=u(2)
+     try{return lookup(value,table,index,op==='HLOOKUP')}
+     catch(e){
+      const alias=a[1][0]==='name'&&low(a[1][1])==='td_xungho'&&relationshipAliases.get(low(value))
+      if(!alias)throw e
+      return lookup(alias,table,index,false)
+     }
+    }
     case 'LOOKUP':{let v=arg(0),keys=arg(1),values=arg(2);for(let i=keys.length-1;i>=0;i--)if(compare(v,keys[i])>=0)return values[i];error('LOOKUP');break}
     case 'SUMPRODUCT':return [...str(get(c[0],5,c[2]))].reduce((t,d)=>t+num(d),0)
     case 'INT':return Math.floor(num(arg(0)))
@@ -3947,7 +3957,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.2.6').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.2.7').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4046,7 +4056,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.2.6')
+ await script('xem.js?v=2.2.7')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4165,10 +4175,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.2.6')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.2.7')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.2.6'),script('decoder.js?v=2.2.6')])
+    await Promise.all([script('encoder.js?v=2.2.7'),script('decoder.js?v=2.2.7')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4409,6 +4419,7 @@ async function action(a,b){
   notify('Đã sửa bản nháp. Kiểm tra lại rồi lưu hộ.');break
  }
  case 'convert':convertDate(b==='extra');break
+ case 'fixOutput':openOutputIssue(outputIssues[j]);break
  case 'resetFilters':statusFilter=dayFilter=recordGroup=term='';page=0;render();break
  case 'chooseAll':matchingRecords().forEach(h=>marked.add(h.id));listResults();break
  case 'personal':wordBook();break
@@ -4581,6 +4592,7 @@ document.addEventListener('input',e=>{
    if(last==='name')updateNext()
   }
   editorDirty=true;saveDraft()
+  if(/^ceremony\.(day|month|year)$/.test(p))refreshLunarIssue()
  }
  if(t.id==='query'){term=t.value;page=0;listResults()}
 })
@@ -4599,7 +4611,7 @@ document.addEventListener('change',e=>{
   if(t.id==='stateFilter')statusFilter=t.value;else dayFilter=t.value
   page=0;listResults()
  }
- if(t.id==='leapMonth'){remember();current().ceremony.leap=t.checked;editorDirty=true;saveDraft();syncHistory()}
+ if(t.id==='leapMonth'){remember();current().ceremony.leap=t.checked;editorDirty=true;saveDraft();syncHistory();refreshLunarIssue()}
  if(t.dataset.pick!==undefined||t.id==='batchAll'){
   if(t.id==='batchAll')batch.forEach(h=>h.checked=t.checked);else batch[+t.dataset.pick].checked=t.checked
   reviewAgain();saveDraft()
@@ -4699,7 +4711,8 @@ function dateTool(extra=false){
  const checked=!extra&&current().ceremony.leap
  return '<div class="dateTools"><div class="dateRow"><label class="solarField" for="solarDate"><span>Ngày dương lịch</span><input lang="vi" type="date" id="solarDate" min="1900-01-31" max="2099-12-31"></label>'+
   btn('convert:'+(extra?'extra':'edit'),'Đổi sang âm lịch','','btn pale')+
-  '<label class="leapField"><input type="checkbox" id="'+id+'" '+(checked?'checked':'')+'>Tháng nhuận</label></div><div id="moonResult" role="status"></div></div>'
+  '<label class="leapField"><input type="checkbox" id="'+id+'" '+(checked?'checked':'')+'>Tháng nhuận</label></div><div id="moonResult" role="status"></div>'+
+  (extra?'':'<p class="dateProblem" id="dateProblem" role="status">'+html(lunarIssue(current().ceremony)?.message||'')+'</p>')+'</div>'
 }
 function convertDate(extra){
  const solar=$('solarDate').value,c=solarToLunar(solar)
@@ -4713,29 +4726,87 @@ function convertDate(extra){
  }
  $('moonResult').textContent='Âm lịch '+[c.day,c.month,c.year].join('/')+(c.leap?' · Tháng nhuận, cần soát lại mẫu trước khi in.':'')
 }
-function screening(list){
+function lunarIssue(c){
+ const {day,month,year,leap}=c
+ if(!day||!month||!year)return null
+ const entered='Bạn đã nhập '+[day,month,year].join('/')+' âm lịch'+(leap?' (tháng nhuận)':'')+'. '
+ if(!/^(19|20)\d{2}$/.test(year))return {path:'ceremony.year',message:entered+'Chọn năm từ 1900 đến 2099.'}
+ if(!/^\d{1,2}$/.test(month)||+month<1||+month>12)return {path:'ceremony.month',message:entered+'Chọn tháng từ 1 đến 12.'}
+ const months=moonYear(+year)
+ const current=months.find(m=>m.month===+month&&m.leap===!!leap)
+ if(!current){
+  const extra=months.find(m=>m.leap)
+  const reason=extra?'Năm '+year+' chỉ có tháng '+extra.month+' nhuận.':'Năm '+year+' không có tháng nhuận.'
+  return {path:'leapMonth',message:entered+reason+' Nếu cúng vào tháng thường, bỏ dấu chọn “Tháng nhuận”. Bạn cũng có thể chọn ngày dương lịch để đổi lại.'}
+ }
+ if(!/^\d{1,2}$/.test(day)||+day<1||+day>current.days){
+  return {path:'ceremony.day',message:entered+'Tháng '+month+(leap?' nhuận':'')+' năm '+year+' có '+current.days+' ngày. Chọn ngày từ 1 đến '+current.days+' hoặc đổi từ ngày dương lịch.'}
+ }
+ return null
+}
+function refreshLunarIssue(){
+ const line=$('dateProblem')
+ if(line)line.textContent=lunarIssue(current().ceremony)?.message||''
+}
+const outputFieldLabels={leapMonth:'Tháng nhuận',...Object.fromEntries(Object.entries(checks).map(([key,label])=>['ceremony.'+key,label]))}
+const outputSections={ceremony:'Thông tin cúng',members:'Gia quyến',han:'Hán Nôm',addresses:'Địa chỉ',departed:'Chính tiến',ancestors:'Gia tiên',offerings:'Tiến mã',sutras:'Tụng kinh'}
+function inspectOutput(list){
  const errors=[],warnings=[]
  for(const h of list){
-  const c=h.ceremony,who=nameOf(h)+' — ',bad=validate(h)
-  if(bad)errors.push(who+bad)
-  else if(!validMoon(c))errors.push(who+'Ngày âm lịch không tồn tại. Kiểm tra ngày, tháng và tháng nhuận.')
-  if(c.leap)warnings.push(who+'Tháng nhuận. Sổ gốc không có ô đánh dấu nhuận, hãy sửa mẫu Excel trước khi in nếu cần ghi rõ.')
-  if(h.addresses.some(a=>(a.detail||'').split(/[,;\n]+/).filter(v=>v.trim()).length>10))errors.push(who+'Địa chỉ vượt 10 phần chi tiết.')
-  if(!addrText(h.addresses[0]))warnings.push(who+'Thiếu địa chỉ.')
+  const c=h.ceremony, bad=validate(h), date=lunarIssue(c)
+  const add=(list,section,message,path)=>list.push({id:h.id,name:nameOf(h),section,message,path})
+  if(date)add(errors,'ceremony',date.message,date.path)
+  if(bad&&!(date&&bad.includes('ngày, tháng và năm cúng'))){
+   const section=bad.startsWith('Tiến mã')?'offerings':bad.startsWith('Tụng kinh')?'sutras':bad.startsWith('Chữ Hán')?'han':bad.includes('cúng')?'ceremony':h.departed.some(x=>!x.name)?'departed':h.ancestors.some(x=>!x.name)?'ancestors':'members'
+   add(errors,section,bad)
+  }else if(!bad&&!date&&!validMoon(c)){
+   const key=['day','month','year'].find(key=>!c[key])||'day'
+   add(errors,'ceremony','Kiểm tra '+checks[key].toLowerCase()+' hoặc dùng ngày dương lịch để đổi.','ceremony.'+key)
+  }
+  if(c.leap&&!date&&validMoon(c))add(warnings,'ceremony','Tháng nhuận. Mẫu sớ gốc có thể hiển thị số tháng mà không ghi chữ “nhuận”. Soát bản sớ trước khi in.','leapMonth')
+  const detail=h.addresses.findIndex(a=>(a.detail||'').split(/[,;\n]+/).filter(v=>v.trim()).length>10)
+  if(detail>=0)add(errors,'addresses','Địa chỉ '+(detail+1)+' có hơn 10 phần chi tiết. Gộp các phần ngắn để còn tối đa 10.','addresses.'+detail+'.detail')
+  if(!addrText(h.addresses[0]))add(warnings,'addresses','Chưa có địa chỉ.')
   const missing=h.members.filter(m=>!m.year||+m.year>+c.year).map(m=>m.name)
-  if(missing.length)warnings.push(who+'Cần soát năm sinh của '+missing.join(', ')+'.')
+  if(missing.length)add(warnings,'members','Cần soát năm sinh của '+missing.join(', ')+'.')
   const unknown=h.members.filter(m=>!m.han&&toHan(m.name).includes('□')).map(m=>m.name)
-  if(unknown.length)warnings.push(who+'Chưa tra đủ chữ Hán Nôm cho '+unknown.join(', ')+'.')
+  if(unknown.length)add(warnings,'han','Chưa tra đủ chữ Hán Nôm cho '+unknown.join(', ')+'.')
  }
  return {errors,warnings}
 }
+function screening(list){
+ const {errors,warnings}=inspectOutput(list)
+ const describe=issues=>issues.map(issue=>issue.name+' — '+issue.message)
+ return {errors:describe(errors),warnings:describe(warnings)}
+}
+let outputIssues=[]
+function openOutputIssue(issue){
+ if(!issue)return
+ const saved=db.find(h=>h.id===issue.id)
+ if(!saved)return notify('Hộ này không còn trong sổ gia đình.')
+ const open=()=>{
+  $('modal').close()
+  if(editing!==saved.id || view!=='entry')begin(saved)
+  tab=issue.section
+  reviewAgain()
+  const target=issue.path==='leapMonth'?$('leapMonth'):issue.path?document.querySelector('[data-path="'+issue.path+'"]'):null
+  if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'center'})}
+  else $('review').scrollIntoView({block:'start'})
+ }
+ if((editorDirty||raw.trim())&&(editing!==saved.id||view!=='entry'))ask('Mở hộ cần sửa?','Nội dung nháp chưa lưu sẽ được thay thế.',open,'Mở hộ')
+ else open()
+}
 function reviewOutput(list,run){
- const {errors,warnings}=screening(list)
+ const {errors,warnings}=inspectOutput(list)
  if(!errors.length&&!warnings.length)return run()
- const message=errors.concat(warnings).map(s=>'<p>'+html(s)+'</p>').join('')
+ outputIssues=errors.length?errors:warnings
+ const message='<p>'+ (errors.length?'Mở đúng mục của từng hộ, sửa thông tin rồi lưu hộ trước khi lập lại sớ.':'Kiểm tra các mục dưới đây trước khi in hoặc tải sớ.')+'</p><ul class="outputIssues">'+
+  outputIssues.map((issue,i)=>'<li><strong>'+html(issue.name)+' · '+outputSections[issue.section]+'</strong><p>'+html(issue.message)+'</p>'+
+   (db.some(h=>h.id===issue.id)?btn('fixOutput:'+i,errors.length&&outputFieldLabels[issue.path]?'Sửa '+outputFieldLabels[issue.path].toLowerCase():'Mở '+outputSections[issue.section].toLowerCase(),'','btn pale'):'')+'</li>').join('')+'</ul>'
  confirmAction=()=>Promise.resolve(run()).catch(e=>notify(e.message))
  modal(errors.length?'Cần sửa trước khi lập sớ':'Soát thông tin trước khi xuất',message,btn('close','Quay lại','','btn pale')+(errors.length?'':btn('confirm','Đã soát, tiếp tục','','btn primary')))
 }
+
 function templateTools(){
  const requests=[...new Set(db.filter(h=>marked.has(h.id)).flatMap(h=>h.requests||[]))]
  const modes='<div class="galleryModes" role="group" aria-label="Cách xem mẫu sớ">'+
@@ -4750,7 +4821,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.2.6",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.2.7",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
