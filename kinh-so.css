@@ -329,7 +329,7 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
 .wide.proof .modalFoot [data-act="returnJobs"]{display:inline-flex}
 
 @media(min-width:801px){
- .family .member{grid-template-columns:22px minmax(90px,1fr) minmax(150px,2fr) minmax(96px,.88fr) minmax(72px,.7fr) minmax(99px,1fr) 60px;gap:10px;padding-inline:16px}
+ .family .member{grid-template-columns:22px minmax(110px,1fr) minmax(134px,2fr) minmax(94px,.88fr) minmax(68px,.7fr) minmax(108px,1fr) 60px;gap:10px;padding-inline:16px}
  .family .person{align-items:start;padding-block:14px}
  .person :is(input,select){height:44px;padding:8px 9px}
  .person :is(.sn,.age,.rowtools){display:flex;align-items:center;min-height:44px}
@@ -430,4 +430,98 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
  .headingLine h1{font-size:22px}.howTo{font-size:12px;min-height:40px}
  .howTo svg,.nextBtns svg,.savebar>div:first-child svg{display:none}
  .savebar .nextBtns .btn{font-size:13px}
+}
+
+.dateTools{container-type:inline-size;margin:18px var(--space-lg) 0;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.modalBody .dateTools{margin:14px 0 18px}
+.dateRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:end}
+.solarField{display:grid;min-width:0;gap:7px;font-size:14px;font-weight:500}
+.solarField input,.dateRow .btn,.leapField{height:44px;min-width:0}
+.solarField input{width:100%;padding:7px 10px;background:var(--surface);font-size:16px}
+.dateRow .btn{padding:0 18px}
+.leapField{display:flex;align-items:center;gap:9px;justify-self:start;cursor:pointer;font-size:15px}
+.leapField input{margin:0;min-width:20px;width:20px;height:20px;accent-color:var(--accent)}
+#moonResult:not(:empty){margin-top:10px;font-size:14px;color:#075e49;font-weight:500}
+@container (max-width:540px){.dateRow{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px}.leapField{grid-column:1/-1}.dateRow .btn{padding-inline:10px}.solarField input{padding-inline:7px}}
+@container (max-width:340px){.dateRow{grid-template-columns:1fr}.dateRow .btn{margin-top:4px}.solarField input{max-width:100%}}
+@media(max-width:680px){#fields .dateTools{margin:16px var(--space-md) 0;padding-bottom:6px}}
+.missingHan{font:500 13px/1.55 var(--font-body);letter-spacing:0;text-align:left;white-space:normal;overflow-wrap:anywhere;color:#864216;text-decoration:underline;text-underline-offset:3px;min-height:32px;max-width:100%}
+.fixFamily{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;background:#fff4dc;color:#754216;font-size:14px}
+.fixFamily span{flex:1 1 280px;overflow-wrap:anywhere}
+.fixFamily button{background:var(--surface)}
+
+
+:root{--panel-inset:20px}
+@media(max-width:800px){:root{--panel-inset:16px}}
+.editor .reviewHead,.editor .savebar,.editor .blocktitle,.editor .grid,.editor .homePreview,
+.editor .fixFamily,.editor #fields>details,.editor #fields>.add,.batch,
+.listing .filters,.listing .picked,.listing .ksSummary,.listing .rec,.listing .word,.listing .gallery,
+.modalHead,.modalBody,.modalFoot,.captureText,.ksBox{padding-inline:var(--panel-inset)}
+.editor #fields>.dateTools{margin-inline:var(--panel-inset)}
+#fields>.hint,#fields>p{display:block;line-height:1.65;margin:16px var(--panel-inset);overflow-wrap:anywhere}
+#fields>.hint+.grid{padding-top:0}
+#fields>details>p{margin:10px 0 2px;white-space:pre-wrap;overflow-wrap:anywhere}
+#fields .grid,#modal .extra{align-items:end}
+#fields .grid .ctrl>span,.extra .ctrl>span{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+#fields .grid .ctrl :is(input,select),.extra .ctrl :is(input,select){height:44px;padding-block:8px;min-width:0}
+#fields .grid .ksBar{margin-bottom:0}
+.editor .blocktitle + .grid + .add{padding-top:0}
+.editor .blocktitle strong,.editor .hint{overflow-wrap:anywhere}
+.editor .family .nameInput{min-width:0}
+.editor .family .han{margin-inline:0;overflow-wrap:anywhere}
+.editor .savebar .localNote{flex:1;min-width:0;white-space:normal}
+.extra{grid-template-columns:repeat(2,minmax(0,1fr))}
+.modalFoot{flex-wrap:wrap}
+.modalHead h2{min-width:0}.modalHead .icon{flex:none}
+.ksLine>label,.ksForm label{min-width:0}
+.ksTeam .ksLine>input:not([type=checkbox]),.ksTeam .ksLine>select,.ksForm :is(input:not([type=checkbox]),select),.ksTeam .ksBox>label input:not([type=checkbox]){min-height:44px}
+.ksForm>label>input:not([type=checkbox]),.ksBox>label>input:not([type=checkbox]){display:block;margin-top:6px}
+.ksState:has(select){padding:0;background:transparent}
+.ksBar>label:has(#dayFilter){display:inline-flex;align-items:center;gap:8px}
+.ksBar>select,.ksBar #dayFilter{height:44px;box-sizing:border-box}
+@media(min-width:801px){
+ .editor .family .member{padding-inline:var(--panel-inset)}
+ .editor .tabs{padding-inline:calc(var(--panel-inset) - 6px)}
+}
+@media(max-width:800px){
+ .editor .family{padding-inline:var(--panel-inset)}
+ .editor .family .person{padding-inline:12px}
+ .editor .family .person .age{display:flex;align-items:center;gap:6px}
+ .editor .family .person .sn{white-space:nowrap}
+ .family .person .rowtools{align-items:center}
+ .editor .family .person>.ctrl:nth-child(2){margin-left:0;grid-column:1/-1;grid-row:1;padding:0 86px 0 0}
+}
+@media(max-width:680px){
+ .editor .family{padding:0}
+ .editor .family .person{padding-inline:var(--panel-inset);grid-template-columns:repeat(2,minmax(0,1fr))}
+ .editor .family .person .sn{grid-area:1/1;justify-self:start}
+ .editor .family .person>.ctrl:nth-child(2){padding-left:60px}
+ .editor .family .person .rowtools{right:calc(var(--panel-inset) - 6px);top:var(--space-md)}
+ .editor .family .person>.ctrl:nth-child(2) select{padding-inline:5px}
+ .editor .family .person:has(.rowtools button:only-child)>.ctrl:nth-child(2){padding-right:48px}
+ .editor .savebar .localNote{font-size:12px}
+ .captureText>.row:first-child{gap:6px}
+}
+@media(max-width:360px){
+ :root{--panel-inset:12px}
+ .editor .family .person>.ctrl:nth-child(2){padding-left:51px;padding-right:80px}
+ .editor .family .person .sn{font-size:11px}
+ .editor .family .person .rowtools{gap:0}
+ .editor .family .person .rowtools .icon{width:40px}
+ .captureText>.row:first-child{gap:4px}
+}
+
+@media(min-width:1071px) and (max-width:1240px){
+ .editor .family .member{grid-template-columns:18px minmax(106px,1fr) minmax(118px,1.8fr) minmax(88px,.85fr) minmax(65px,.65fr) minmax(103px,1fr) 60px;gap:7px}
+ .editor .family .person :is(select,input){padding-inline:5px}
+ .editor .family .thead,.editor .family .age{font-size:12px}
+}
+@media(min-width:681px) and (max-width:800px){
+ .editor .dateRow{grid-template-columns:minmax(0,1fr) calc(25% - 15px) calc(25% - 15px);gap:20px}
+ .editor .dateRow .btn{padding-inline:6px}
+ .editor .family .person>.ctrl:nth-child(2){padding-right:96px}
+}
+@media(min-width:541px) and (max-width:680px){
+ .editor .dateRow{grid-template-columns:minmax(0,1fr) auto}
+ .editor .leapField{grid-column:1/-1}
 }
