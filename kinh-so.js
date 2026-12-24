@@ -3559,13 +3559,28 @@ const Team=(()=>{
   dialog('Sửa phiếu #'+t.num,h.members.map(m=>fieldGroup(m,{name:'Họ tên',han:'Hán Nôm',year:'Năm sinh',gender:'Giới tính',role:'Xưng hô'})+
     '<small>'+html(hanFor(m).includes('□')?nameReading(m.name):'Gợi ý '+hanFor(m))+'</small>').join('')+
     h.addresses.map(a=>fieldGroup(a,{city:'Tỉnh / thành',district:'Huyện',ward:'Xã',detail:'Địa chỉ'})).join('')+
-    fieldGroup(h.ceremony,{place:'Nơi cúng',hour:'Giờ cúng',day:'Ngày âm',month:'Tháng âm',year:'Năm âm'})+check('leap','Tháng nhuận',h.ceremony.leap)+picker(codes),async()=>{
-     fields.forEach(f=>f());h.ceremony.leap=$('ksleap').checked
+    fieldGroup(h.ceremony,{place:'Nơi cúng',hour:'Giờ cúng'})+
+    '<div class="ksPair">'+input('year','Năm âm lịch',h.ceremony.year)+
+    '<label>Tháng âm lịch<select id="ksmonth">'+options(['',...Array.from({length:12},(_,i)=>String(i+1))],String(+h.ceremony.month||''))+'</select></label>'+
+    '<label>Ngày âm lịch<select id="ksday"></select></label>'+check('leap','Tháng nhuận',h.ceremony.leap)+'</div>'+
+    '<p class="dateProblem" role="status" id="ksDateProblem"></p>'+picker(codes),async()=>{
+     fields.forEach(f=>f())
+     Object.assign(h.ceremony,readDate())
      need(!validate(h)&&validMoon(h.ceremony),validate(h)||'Ngày âm chưa hợp lệ.')
      const item={op:'edit',d:{ticket:t.id,rev:t.rev,h,forms:selected()}}
      if(conflict){await queue('add',[{...item,id:conflict.id}]);$('modal').close();await sync(true)}
      else await enqueue([item])
     },'Gửi soát lại',true)
+  const readDate=()=>({year:val('year'),month:val('month'),day:val('day'),leap:$('ksleap').checked})
+  const update=date=>{
+   const issue=updateLunarControls(date,$('ksday'),$('ksleap'),$('ksDateProblem'))
+   $('ksyear').setAttribute('aria-invalid',String(issue?.path==='ceremony.year'))
+   $('modal').querySelector('[data-team="save"]').disabled=!!issue||!validMoon(date)
+  }
+  $('ksyear').maxLength=4
+  $('ksyear').inputMode='numeric'
+  for(const id of ['ksyear','ksmonth','ksday','ksleap'])$(id).oninput=()=>update(readDate())
+  update(h.ceremony)
   filterForms()
  }
  async function mutate(op,d){
@@ -3787,7 +3802,7 @@ function render(){
  nav();term=term||'';if(view==='team')return Team.open()
  $('app').innerHTML=({entry:entryPage,records:recordsPage,templates:templatesPage,dict:dictPage})[view]()
  if(view!=='entry')listResults()
- else {$('raw').value=raw;volumeUI();syncHistory()}
+ else {$('raw').value=raw;volumeUI();syncHistory();refreshLunarIssue()}
 }
 function volumeUI(){
  if(!$('mic'))return
@@ -3810,6 +3825,8 @@ function nextSteps(){
  const count=batch.filter(h=>h.checked).length
  if(needsParse())return '<div>'+ic('Info')+'<span>Nội dung chưa tách</span></div>'+btn('reviewRaw','Tách để kiểm tra','ScanText','btn primary')
  const ready=batch.some(h=>h.checked&&h.members[0]?.name?.trim())
+ const invalid=firstDateIssue()
+ if(invalid>=0)return '<div class="localNote">Hộ '+(invalid+1)+' cần sửa ngày cúng.</div>'+btn('fixDate:'+invalid,'Sửa ngày âm lịch','','btn primary')
  const save=btn('save',editing?'Lưu thay đổi':batch.length>1?'Lưu '+count+' hộ':'Lưu hộ','Save','btn '+(ready?'outline':'primary'),'',!count||!ready)
  return '<div class="localNote">'+ic('ShieldCheck',18)+'<span>'+(storeOK?'Chỉ lưu trên thiết bị này':'Chưa thể lưu trên thiết bị')+'</span></div><div class="nextBtns">'+save+(ready?btn('savePrint','Lưu và chọn mẫu','ScrollText','btn primary'):'')+'</div>'
 }
@@ -3830,7 +3847,8 @@ function review(){
 }
 const escapeAttr=html
 function field(path,label,placeholder='',list=null,num=false,wide=false){
- const val=path.split('.').reduce((o,k)=>o?.[k],current())||''
+ let val=path.split('.').reduce((o,k)=>o?.[k],current())||''
+ if(path==='ceremony.month'&&/^0[1-9]$/.test(val))val=String(+val)
  let attrs=' data-path="'+path+'" aria-label="'+html(label)+'"'
  let s=list?'<select'+attrs+'>'+(!list.includes(val)&&val?options([val],val):'')+(path.endsWith('.gender')?options(list,val).replace('value=""></option>','value="">Chưa rõ</option>'):options(list,val))+'</select>':'<input'+attrs+' '+(num?'inputmode="numeric" maxlength="4"':'maxlength="350"')+' value="'+html(val)+'" placeholder="'+html(placeholder)+'">'
  return '<label class="ctrl '+(wide?'full':'')+'"><span>'+html(label)+'</span>'+s+'</label>'
@@ -3895,7 +3913,7 @@ function fields(){
    return '<div class="row blocktitle"><strong>'+label+' '+(i+1)+'</strong>'+btn('remove:'+i,'','Trash2','icon','Xóa dòng')+'</div>'+box([field(p+'name',ma?'Loại mã':'Tên kinh'),field(p+'quantity',ma?'Số lượng':'Số bộ','1'),...(ma?[field(p+'unit','Đơn vị','kiện')]:[])])
   }).join('')+add(ma?'Thêm loại mã':'Thêm kinh')+box([field(tab+'Note','Ghi chú '+label.toLowerCase(),'',null,false,true)])
  }
- if(tab==='ceremony')return dateTool()+box([field('ceremony.place','Nơi cúng','',['',...lists.EV.slice(1)]),field('ceremony.year','Năm cúng','2026',null,true),field('ceremony.month','Tháng âm lịch','',['',...Array.from({length:12},(_,i)=>''+(i+1))]),field('ceremony.day','Ngày âm lịch','',['',...Array.from({length:30},(_,i)=>''+(i+1))]),field('ceremony.hour','Giờ cúng','',['',...hourList]),field('ceremony.main','Ngạch sớ chính'),field('ceremony.sub','Ngạch sớ phụ'),field('ceremony.note','Ghi chú lễ')])
+ if(tab==='ceremony')return dateTool()+box([field('ceremony.place','Nơi cúng','',['',...lists.EV.slice(1)]),field('ceremony.year','Năm cúng','2026',null,true),field('ceremony.month','Tháng âm lịch','',['',...Array.from({length:12},(_,i)=>''+(i+1))]),field('ceremony.day','Ngày âm lịch','',['']),field('ceremony.hour','Giờ cúng','',['',...hourList]),field('ceremony.main','Ngạch sớ chính'),field('ceremony.sub','Ngạch sớ phụ'),field('ceremony.note','Ghi chú lễ')])
  if(tab==='info')return box([field('label','Tên hộ','Mặc định theo tên chủ hộ'),field('group','Nhóm','Ví dụ, Lễ đầu năm'),field('notes','Ghi chú','Thông tin bổ sung',null,false,true)])+(h.source?'<details><summary>Nội dung ban đầu</summary><p>'+html(h.source)+'</p></details>':'')
  const labels={addresses:'địa chỉ',departed:'chính tiến',ancestors:'gia tiên'}
  return h[tab].map((v,i)=>{
@@ -3910,7 +3928,7 @@ function age(m){
  const y=Number(current().ceremony.year||currentYear())
  return m.year>1500&&m.year<=y?'<b>'+(y-m.year+1)+'</b> / '+lunar(m.year):'—'
 }
-function reviewAgain(){ $('review').innerHTML=review();scrollSave() }
+function reviewAgain(){ $('review').innerHTML=review();refreshLunarIssue();scrollSave() }
 function begin(h){if(reco)stopVoice();editing=h?.id||'';batch=[h?structuredClone(h):blank()];active=0;batch[0].checked=true;raw=parsedText='';editorDirty=false;tab='members';undo=[];redo=[];saveDraft();go('entry')}
 function go(v){if(v!=='templates'){jobs=[];activeJob=null;onlyFav=false}if(v==='records'){statusFilter='';dayFilter=''}if(reco&&v!=='entry')stopVoice();view=v;term='';page=0;cat='';recordGroup='';filter='';document.body.classList.remove('menuOpen');render();window.scrollTo(0,0)}
 
@@ -3957,7 +3975,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.2.7').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.2.8').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4056,7 +4074,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.2.7')
+ await script('xem.js?v=2.2.8')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4069,6 +4087,8 @@ function commit(compose=false){
  if(reco)stopVoice()
  const keep=batch.filter(h=>h.checked)
  if(!keep.length)return notify('Chọn ít nhất một hộ.')
+ const invalid=firstDateIssue()
+ if(invalid>=0)return focusDateIssue(invalid)
  for(let h of keep){let err=validate(h)
   if(err){active=batch.indexOf(h);tab=err.startsWith('Tiến mã')?'offerings':err.startsWith('Tụng kinh')?'sutras':err.startsWith('Chữ Hán')?'han':err.includes('cúng')?'ceremony':h.departed.some(x=>!x.name)?'departed':h.ancestors.some(x=>!x.name)?'ancestors':'members';reviewAgain();return notify(err)}}
  const seen=new Set(db.filter(h=>h.id!==editing).map(keyOf))
@@ -4093,7 +4113,10 @@ function parse(){
  const use=()=>{remember()
  raw=normalizeNames(raw,next);parsedText=raw
  $('raw').value=raw;volumeUI()
- batch=next;editing='';active=0;tab='members';editorDirty=true;saveDraft();reviewAgain();if(innerWidth<=1070||$('review').getBoundingClientRect().top<0)$('review').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});notify(batch.length===1?'Đã tách '+current().members.length+' người · '+current().addresses.filter(a=>addrText(a)).length+' địa chỉ. Hãy kiểm tra rồi lưu hộ.':'Đã tách '+batch.length+' hộ. Hãy soát lại trước khi lưu.')}
+ batch=next;editing='';active=0;tab='members';editorDirty=true;saveDraft()
+ const invalid=firstDateIssue()
+ if(invalid>=0){focusDateIssue(invalid);return}
+ reviewAgain();if(innerWidth<=1070||$('review').getBoundingClientRect().top<0)$('review').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});notify(batch.length===1?'Đã tách '+current().members.length+' người · '+current().addresses.filter(a=>addrText(a)).length+' địa chỉ. Hãy kiểm tra rồi lưu hộ.':'Đã tách '+batch.length+' hộ. Hãy soát lại trước khi lưu.')}
  if(editorDirty||editing)ask('Tách lại thông tin?','Thao tác này thay thế phần đang chỉnh sửa và tạo hộ mới. Các hộ đã lưu vẫn được giữ nguyên.',use,'Tách lại')
  else use()
 }
@@ -4175,10 +4198,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.2.7')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.2.8')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.2.7'),script('decoder.js?v=2.2.7')])
+    await Promise.all([script('encoder.js?v=2.2.8'),script('decoder.js?v=2.2.8')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4397,11 +4420,47 @@ function phone(){
 function qrcodeSvg(s){const q=qrcode(0,'M');q.addData(s);q.make();return q.createSvgTag({cellSize:5,margin:12,scalable:true})}
 const checks={place:'Nơi cúng',day:'Ngày âm lịch',month:'Tháng âm lịch',year:'Năm âm lịch',hour:'Giờ cúng'}
 const correct=(k,v)=>!!v&&({place:()=>!!clean(v),day:()=>/^\d{1,2}$/.test(v)&&+v>0&&+v<=30,month:()=>/^\d{1,2}$/.test(v)&&+v>0&&+v<=12,year:()=>/^(19|20)\d\d$/.test(v),hour:()=>!!normalizeHour(v)})[k]()
+function validDateParts(c){return ['year','month','day'].every(k=>correct(k,c[k]))}
 function missingFields(list){return Object.keys(checks).filter(k=>list.some(h=>!correct(k,h.ceremony[k])))}
 function ceremonyPrompt(selected,key,keys,direct){
- const c=keys.map(k=>'<label class="ctrl"><span>'+checks[k]+'</span>'+(['place','hour'].includes(k)?'<select id="extra-'+k+'">'+options(['',...(k==='place'?lists.EV.slice(1):hourList)],'')+'</select>':'<input id="extra-'+k+'" inputmode="numeric" maxlength="'+(k==='year'?4:2)+'" placeholder="'+(k==='year'?'Ví dụ 2026':k==='day'?'1 đến 30':'1 đến 12')+'">')+'</label>').join('')
+ const dates=selected.map(h=>h.ceremony)
+ const choices={place:lists.EV.slice(1),hour:hourList,day:[]}
+ const c=['place','year','month','day','hour'].filter(k=>keys.includes(k)).map(k=>{
+  const input=choices[k]?'<select id="extra-'+k+'">'+options(['',...choices[k]],'')+'</select>':
+   '<input id="extra-'+k+'" inputmode="numeric" maxlength="'+(k==='year'?4:2)+'" placeholder="'+(k==='year'?'Ví dụ 2026':'1 đến 12')+'">'
+  return '<label class="ctrl"><span>'+checks[k]+'</span>'+input+'</label>'
+ }).join('')
  const fullDate=['day','month','year'].every(k=>keys.includes(k)&&selected.every(h=>!correct(k,h.ceremony[k])))
- modal('Bổ sung thông tin cúng','<p>Phần bổ sung chỉ dùng cho những ô còn thiếu hoặc chưa hợp lệ trong lần lập sớ này. Số hộ đã chọn là '+selected.length+' hộ.</p>' + (fullDate?dateTool(true):'')+'<div class="extra">'+c+'</div>'+(!fullDate&&keys.includes('month')?'<label class="ksCheck"><input type="checkbox" id="extraLeap"> Tháng bổ sung là tháng nhuận</label>':'')+'<p role="alert" id="issue"></p>',btn('close','Hủy','','btn pale')+btn((direct?'prove:':'finish:')+key,direct?'Xem sớ':'Tải sổ Excel',direct?'':'FileDown','btn primary'))
+ modal('Bổ sung thông tin cúng','<p>Phần bổ sung chỉ dùng cho những ô còn thiếu hoặc chưa hợp lệ trong lần lập sớ này. Số hộ đã chọn là '+selected.length+' hộ.</p>' + (fullDate?dateTool(true):'')+'<div class="extra">'+c+'</div>'+(!fullDate&&keys.includes('month')?'<label class="ksCheck"><input type="checkbox" id="extraLeap"> Tháng bổ sung là tháng nhuận</label>':'')+'<p class="dateProblem" role="alert" id="issue"></p>',btn('close','Hủy','','btn pale')+btn((direct?'prove:':'finish:')+key,direct?'Xem sớ':'Tải sổ Excel',direct?'':'FileDown','btn primary'))
+ const update=()=>refreshExtraDates(dates)
+ for(const el of $('modal').querySelectorAll('#extra-year,#extra-month,#extra-day,#extraLeap'))el.addEventListener('input',update)
+ update()
+}
+function refreshExtraDates(dates){
+ const day=$('extra-day'),leap=$('extraLeap'),line=$('issue')
+ const button=$('modal').querySelector('.modalFoot .primary')
+ const values=dates.map(c=>{
+  const copy={...c}
+  for(const key of ['year','month','day'])if(!correct(key,c[key]))copy[key]=$('extra-'+key)?.value.trim()||''
+  if(!correct('month',c.month))copy.leap=!!leap?.checked
+  if(!copy.year||!copy.month)copy.day=''
+  return copy
+ })
+ const affected=values.filter((c,i)=>!correct('day',dates[i].day))
+ const months=values.filter((c,i)=>!correct('month',dates[i].month))
+ if(leap)leap.disabled=!leap.checked&&!months.every(c=>lunarChoices(c).canLeap)
+ const limit=affected.length?Math.min(...affected.map(c=>lunarChoices(c).days)):0
+ if(day){
+  setLunarDays(day,limit,day.value)
+  day.setAttribute('aria-describedby',line.id)
+ }
+ const error=values.map(lunarIssue).find(Boolean)
+ line.textContent=error?.message||(day&&limit?'Chọn ngày từ 1 đến '+limit+'.':'')
+ for(const key of ['year','month','day']){
+  const el=$('extra-'+key)
+  if(el)el.setAttribute('aria-invalid',String(error?.path==='ceremony.'+key))
+ }
+ button.disabled=!!error||!!(day&&!day.value)
 }
 async function action(a,b){
  const h=current(),j=Number(b)
@@ -4418,6 +4477,7 @@ async function action(a,b){
   editorDirty=true;saveDraft();reviewAgain();syncHistory()
   notify('Đã sửa bản nháp. Kiểm tra lại rồi lưu hộ.');break
  }
+ case 'fixDate':focusDateIssue(j);break
  case 'convert':convertDate(b==='extra');break
  case 'fixOutput':openOutputIssue(outputIssues[j]);break
  case 'resetFilters':statusFilter=dayFilter=recordGroup=term='';page=0;render();break
@@ -4540,6 +4600,7 @@ async function action(a,b){
   if(!selected.length||!job&&selected.length>10){$('modal').close();return notify('Với trên 10 hộ, tích chọn mẫu rồi bấm Lập lô.')}
   const f=forms.find(v=>v.n===b)
   const missing=missingFields(selected)
+  if((a==='export'||a==='proof')&&selected.some(h=>validDateParts(h.ceremony)&&lunarIssue(h.ceremony)))return reviewOutput(selected,()=>{})
   if((a==='export'||a==='proof')&&missing.length)return ceremonyPrompt(selected,b,missing,direct)
   selected=structuredClone(selected)
   const leap=!!$('extraLeap')?.checked
@@ -4712,14 +4773,18 @@ function dateTool(extra=false){
  return '<div class="dateTools"><div class="dateRow"><label class="solarField" for="solarDate"><span>Ngày dương lịch</span><input lang="vi" type="date" id="solarDate" min="1900-01-31" max="2099-12-31"></label>'+
   btn('convert:'+(extra?'extra':'edit'),'Đổi sang âm lịch','','btn pale')+
   '<label class="leapField"><input type="checkbox" id="'+id+'" '+(checked?'checked':'')+'>Tháng nhuận</label></div><div id="moonResult" role="status"></div>'+
-  (extra?'':'<p class="dateProblem" id="dateProblem" role="status">'+html(lunarIssue(current().ceremony)?.message||'')+'</p>')+'</div>'
+  (extra?'':'<p id="dateHint"></p><p class="dateProblem" id="dateProblem" role="status"></p>')+'</div>'
 }
 function convertDate(extra){
  const solar=$('solarDate').value,c=solarToLunar(solar)
  if(!c){$('moonResult').textContent='Chọn ngày từ 31/01/1900 đến 31/12/2099.';return}
  if(extra){
-  for(const k of ['day','month','year'])$('extra-'+k).value=c[k]
+  $('extra-year').value=c.year
+  $('extra-month').value=c.month
   $('extraLeap').checked=c.leap
+  $('extra-month').dispatchEvent(new Event('input'))
+  $('extra-day').value=c.day
+  $('extra-day').dispatchEvent(new Event('input'))
  }else{
   remember();Object.assign(current().ceremony,c);editorDirty=true;saveDraft();reviewAgain();syncHistory()
   $('solarDate').value=solar
@@ -4728,26 +4793,82 @@ function convertDate(extra){
 }
 function lunarIssue(c){
  const {day,month,year,leap}=c
- if(!day||!month||!year)return null
- const entered='Bạn đã nhập '+[day,month,year].join('/')+' âm lịch'+(leap?' (tháng nhuận)':'')+'. '
- if(!/^(19|20)\d{2}$/.test(year))return {path:'ceremony.year',message:entered+'Chọn năm từ 1900 đến 2099.'}
- if(!/^\d{1,2}$/.test(month)||+month<1||+month>12)return {path:'ceremony.month',message:entered+'Chọn tháng từ 1 đến 12.'}
+ const entered=day&&month&&year?'Bạn đã nhập '+[day,month,year].join('/')+' âm lịch'+(leap?' (tháng nhuận)':'')+'. ':''
+ if(year&&!/^(19|20)\d{2}$/.test(year))return {path:'ceremony.year',message:entered+'Nhập năm từ 1900 đến 2099.'}
+ if(month&&(!/^\d{1,2}$/.test(month)||+month<1||+month>12))return {path:'ceremony.month',message:entered+'Chọn tháng từ 1 đến 12.'}
+ if(!year||!month){
+  if(!day&&!leap)return null
+  return {path:year?'ceremony.month':'ceremony.year',message:'Chọn năm và tháng âm lịch để kiểm tra ngày cúng.'}
+ }
  const months=moonYear(+year)
  const current=months.find(m=>m.month===+month&&m.leap===!!leap)
  if(!current){
   const extra=months.find(m=>m.leap)
   const reason=extra?'Năm '+year+' chỉ có tháng '+extra.month+' nhuận.':'Năm '+year+' không có tháng nhuận.'
-  return {path:'leapMonth',message:entered+reason+' Nếu cúng vào tháng thường, bỏ dấu chọn “Tháng nhuận”. Bạn cũng có thể chọn ngày dương lịch để đổi lại.'}
+  return {path:'leapMonth',message:entered+reason+' Nếu cúng tháng thường, bỏ dấu chọn “Tháng nhuận” hoặc chọn lại tháng cúng.'}
  }
- if(!/^\d{1,2}$/.test(day)||+day<1||+day>current.days){
+ if(day&&(!/^\d{1,2}$/.test(day)||+day<1||+day>current.days)){
   return {path:'ceremony.day',message:entered+'Tháng '+month+(leap?' nhuận':'')+' năm '+year+' có '+current.days+' ngày. Chọn ngày từ 1 đến '+current.days+' hoặc đổi từ ngày dương lịch.'}
  }
  return null
 }
+function lunarChoices(c){
+ const months=correct('year',c.year)&&correct('month',c.month)?moonYear(+c.year).filter(m=>m.month===+c.month):[]
+ const days=months.find(m=>m.leap===!!c.leap)?.days||0
+ return {days,canLeap:months.some(m=>m.leap)}
+}
+function setLunarDays(day,days,value){
+ const choices=Array.from({length:days},(_,i)=>String(i+1))
+ const old=value&&!choices.includes(value)
+ day.innerHTML='<option value="">'+(days?'Chọn ngày':'Chọn năm và tháng trước')+'</option>'+
+  options(choices,value)+(old?'<option selected disabled value="'+html(value)+'">'+html(value)+' · Cần sửa</option>':'')
+ day.disabled=!days&&!old
+}
+function updateLunarControls(c,day,leap,line){
+ const {days,canLeap}=lunarChoices(c)
+ const issue=lunarIssue(c)
+ if(leap){
+  leap.disabled=!canLeap&&!leap.checked
+  leap.setAttribute('aria-invalid',String(issue?.path==='leapMonth'))
+  leap.setAttribute('aria-describedby',line.id)
+ }
+ if(day){
+  const value=String(c.day||'').replace(/^0(?=\d$)/,'')
+  setLunarDays(day,days,value)
+  day.setAttribute('aria-invalid',String(issue?.path==='ceremony.day'))
+  day.setAttribute('aria-describedby',line.id)
+ }
+ line.textContent=issue?.message||''
+ return issue
+}
 function refreshLunarIssue(){
  const line=$('dateProblem')
- if(line)line.textContent=lunarIssue(current().ceremony)?.message||''
+ if(!line)return
+ const c=current().ceremony
+ const day=document.querySelector('[data-path="ceremony.day"]')
+ const issue=updateLunarControls(c,day,$('leapMonth'),line)
+ for(const key of ['year','month']){
+  const el=document.querySelector('[data-path="ceremony.'+key+'"]')
+  el.setAttribute('aria-invalid',String(issue?.path===el.dataset.path))
+  el.setAttribute('aria-describedby',line.id)
+ }
+ const {days,canLeap}=lunarChoices(c)
+ $('dateHint').textContent=issue?'':days?'Tháng này có '+days+' ngày. '+(canLeap?'Có tháng nhuận.':'Chỉ có tháng thường.'):'Chọn năm và tháng âm lịch để xem các ngày hợp lệ.'
+ updateNext()
 }
+function firstDateIssue(){
+ return batch.findIndex(h=>h.checked&&lunarIssue(h.ceremony))
+}
+function focusDateIssue(index){
+ active=index
+ tab='ceremony'
+ reviewAgain()
+ const path=lunarIssue(current().ceremony)?.path
+ const target=path==='leapMonth'?$('leapMonth'):document.querySelector('[data-path="'+path+'"]')
+ target?.focus({preventScroll:true})
+ target?.scrollIntoView({block:'center'})
+}
+
 const outputFieldLabels={leapMonth:'Tháng nhuận',...Object.fromEntries(Object.entries(checks).map(([key,label])=>['ceremony.'+key,label]))}
 const outputSections={ceremony:'Thông tin cúng',members:'Gia quyến',han:'Hán Nôm',addresses:'Địa chỉ',departed:'Chính tiến',ancestors:'Gia tiên',offerings:'Tiến mã',sutras:'Tụng kinh'}
 function inspectOutput(list){
@@ -4821,7 +4942,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.2.7",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.2.8",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{

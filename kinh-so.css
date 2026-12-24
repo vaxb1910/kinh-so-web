@@ -441,6 +441,10 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
 .outputIssues li p{margin:5px 0 10px}
 .dateProblem{margin:8px 0 0;color:#952b25;font-size:14px;line-height:1.5}
 .dateProblem:empty{display:none}
+#dateHint{margin:8px 0 0;font-size:14px;line-height:1.5}
+:is(#fields,.extra,.ksForm) [aria-invalid="true"]{border-color:#952b25;outline:1px solid #952b25;outline-offset:1px}
+.leapField:has(:disabled),.ksCheck:has(:disabled){cursor:default;color:var(--muted)}
+#fields select:disabled,.extra select:disabled{opacity:1;color:var(--muted)}
 .dateTools{container-type:inline-size;margin:18px var(--space-lg) 0;padding-bottom:16px;border-bottom:1px solid var(--line)}
 .modalBody .dateTools{margin:14px 0 18px}
 .dateRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:end}
