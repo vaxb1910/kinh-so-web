@@ -1,16 +1,26 @@
 'use strict'
-// Web-only microphone modes. No automatic fallback from local processing to a network service.
+// Web-only microphone modes. No automatic fallback to a network service.
 window.KSMic=(()=>{
- const modes={browser:'Mic thường',local:'PhoWhisper'}
- let mode='browser',downloading=false,knownReady=false,chosen=false
+ const modes={browser:'Mic thường',local:'PhoWhisper',zip:'Zipformer'}
+ const packs={local:'voice',zip:'zip'}
+ const readyPacks=new Set()
+ const both=()=>readyPacks.has('voice')&&readyPacks.has('zip')
+ let mode='browser',downloading='',chosen=false
  function controls(){
   return '<div class="micModes" role="group" aria-label="Chế độ micro">'+Object.entries(modes).map(([key,label])=>
-   '<button type="button" data-act="micMode:'+key+'" aria-pressed="'+(key===mode)+'">'+label+'</button>').join('')+'</div>'
+   '<button type="button" data-act="micMode:'+key+'" aria-pressed="'+(key===mode)+'">'+label+'</button>').join('')+'</div>'+
+   '<label class="micCompare" hidden><input id="compareMics" type="checkbox">So sánh cùng bản ghi</label>'
  }
  function sync(){
   if(!$('mic'))return
   for(const b of document.querySelectorAll('.micModes button')){
    b.disabled=!!reco;b.setAttribute('aria-pressed',String(b.dataset.act==='micMode:'+mode))
+  }
+  const check=$('compareMics')
+  if(check){
+   check.parentElement.hidden=mode==='browser'||!both()
+   check.disabled=!!reco
+   if(check.parentElement.hidden)check.checked=false
   }
   if(mode==='browser')return
   const r=reco
@@ -18,44 +28,59 @@ window.KSMic=(()=>{
   $('mic').querySelector('b').textContent=r?.starting?'Hủy mở mic':r?.stopping?'Hủy xử lý':r?'Dừng ghi':'Nhấn để đọc'
   $('mic').querySelector('small').textContent=r?.starting?'Đang mở micro…':r?.stopping?r.status||'Đang nhận giọng…':r?
    'Đang ghi · '+Math.min(30,Math.floor((Date.now()-r.began)/1000))+' / 30 giây':
-   downloading?'Đang tải PhoWhisper…':'PhoWhisper · Xử lý trên máy'
+   downloading===mode?'Đang tải '+modes[mode]+'…':check?.checked?'Một lần đọc · Hai kết quả':
+   (mode==='zip'?'Zipformer 30M':'PhoWhisper')+' · Xử lý trên máy'
  }
+ document.addEventListener('change',e=>{if(e.target.id==='compareMics')sync()})
  const back=()=>btn('close','Quay lại','','btn pale')
- function packDialog(){
-  if(downloading)return modal('Đang tải PhoWhisper','<p id="ksDownload" role="status">Giữ trang mở trong khi tải gói mic.</p>',back())
-  modal('Mic ngoại tuyến','<p>PhoWhisper Small nhận tiếng Việt ngay trên thiết bị. Âm thanh không được gửi đi.</p><p>Tải một lần khoảng <b>320 MB</b> từ website và Hugging Face. Nên dùng Wi-Fi. Máy cần đủ bộ nhớ để chạy mô hình. Có thể gỡ gói trong Cài đặt và ngoại tuyến.</p>',
+ function packDialog(key){
+  const zip=key==='zip'
+  if(downloading)return modal('Đang tải '+modes[downloading],'<p id="ksDownload" role="status">Giữ trang mở trong khi tải gói mic.</p>',back())
+  modal('Tải '+(zip?'Zipformer 30M':'PhoWhisper Small')+'?', '<p>Nhận giọng tiếng Việt trên máy, kể cả khi mất mạng. Âm thanh không được gửi đi.</p><p>Tải một lần khoảng <b>'+(zip?'51':'320')+' MB</b> từ website và Hugging Face. Nên dùng Wi-Fi.</p>'+
+   (zip?'<p class="aiTip">Mô hình của <a href="https://huggingface.co/hynt/Zipformer-30M-RNNT-6000h" target="_blank" rel="noopener noreferrer">hynt</a> chỉ dùng phi thương mại theo <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-ND 4.0</a>.</p>':'')+
+   '<p>Cài cả hai gói để so sánh cùng một bản ghi. Có thể gỡ riêng từng gói trong Cài đặt và ngoại tuyến.</p>',
    back()+btn('downloadVoice','Tải gói mic','Download','btn primary'))
  }
+ function activate(key){
+  if(mode!==key)release()
+  mode=key;volumeUI()
+ }
+ function installed(ids,explicit){
+  ids.forEach(id=>readyPacks.add(id))
+  if(!reco&&(explicit||!chosen)&&navigator.mediaDevices?.getUserMedia&&window.AudioWorkletNode){
+   const first=explicit||(readyPacks.has('voice')?'voice':readyPacks.has('zip')?'zip':'')
+   if(first)return activate(first==='zip'?'zip':'local')
+  }
+  sync()
+ }
  async function install(){
-  if(downloading)return
-  downloading=true;sync();packDialog()
+  if(downloading||!packs[mode])return
+  const key=mode,id=packs[key]
+  downloading=key;sync();packDialog(key)
   const progress=$('ksDownload')
   try{
-   knownReady=await window.KSOffline.voicePack('save')
-   if(!knownReady)throw Error()
+   if(!await window.KSOffline.voicePack('save',id))throw Error()
    if(progress.isConnected&&$('modal').open)$('modal').close()
-   preferLocal(mode==='local')
-   notify('Đã tải gói mic. Mở lại trang để tăng tốc trên máy hỗ trợ.')
+   installed([id],mode===key?id:null)
+   notify('Đã tải '+modes[key]+'. '+(both()?'Bật “So sánh cùng bản ghi” để thử cả hai mic.':'Bạn có thể đọc khi mất mạng.'))
   }catch{
-   if(progress.isConnected&&$('modal').open)modal('Chưa tải xong gói mic','<p>Kiểm tra dung lượng và kết nối rồi tải tiếp. Bạn vẫn dùng được mic thường.</p>',back()+btn('downloadVoice','Tải tiếp','','btn primary'))
-   else notify('Chưa tải xong gói mic. Hãy kiểm tra dung lượng và mạng.')
-  }finally{downloading=false;sync()}
+   if(progress.isConnected&&$('modal').open&&mode===key)modal('Chưa tải xong gói mic','<p>Kiểm tra dung lượng và kết nối rồi tải tiếp. Bạn vẫn dùng được mic thường.</p>',back()+btn('downloadVoice','Tải tiếp','','btn primary'))
+   else notify('Chưa tải xong '+modes[key]+'. Hãy kiểm tra dung lượng và mạng.')
+  }finally{downloading='';sync()}
  }
  async function select(key){
   if(reco||!Object.hasOwn(modes,key))return
-  chosen=true
-  if(key!=='local')release()
-  mode=key;volumeUI()
-  if(mode==='local'){
-   knownReady=await window.KSOffline.voicePack().catch(()=>false)
-   if(mode===key&&!knownReady&&!reco&&view==='entry'&&!$('modal').open)packDialog()
-  }
+  const id=packs[key]
+  if(id&&downloading&&key!==downloading&&!readyPacks.has(id))return notify('Hãy đợi tải xong '+modes[downloading]+' rồi thử lại.')
+  chosen=true;activate(key)
+  if(!id)return
+  const ready=await window.KSOffline.voicePack('status',id).catch(()=>false)
+  if(ready)readyPacks.add(id)
+  else if(!downloading)readyPacks.delete(id)
+  sync()
+  if(mode===key&&!ready&&!reco&&view==='entry'&&!$('modal').open)packDialog(key)
  }
- function preferLocal(explicit=false){
-  knownReady=true
-  if(reco||(!explicit&&chosen)||!navigator.mediaDevices?.getUserMedia||!window.AudioWorkletNode)return
-  mode='local';volumeUI()
- }
+
  // Keep one model for a short burst of recordings. Stop it on cancel or when leaving.
  let session,idle,single=false
  function release(){
@@ -68,11 +93,12 @@ window.KSMic=(()=>{
   old.ready(false)
   old.finish?.(null)
  }
- function prepare(){
+ function prepare(key){
   clearTimeout(idle)
-  if(session)return session
-  const worker=new Worker('pho-worker.js',{type:'module'})
-  const job=session={worker}
+  if(session?.key===key)return session
+  release()
+  const worker=key==='zip'?new Worker('zip-worker.js'):new Worker('pho-worker.js',{type:'module'})
+  const job=session={worker,key}
   job.loaded=new Promise(resolve=>{job.ready=resolve})
   const failed=()=>{
    if(session!==job)return
@@ -94,35 +120,80 @@ window.KSMic=(()=>{
   worker.postMessage({single})
   return job
  }
- async function offline(samples,r){
-  r.status='Đang mở PhoWhisper…';sync()
+ async function offline(samples,r,key){
+  r.status='Đang mở '+modes[key]+'…';sync()
   let job=r.job
   let ready=await job.loaded
-  if(!ready&&reco===r&&!single&&self.crossOriginIsolated){
+  if(!ready&&key==='local'&&reco===r&&!single&&self.crossOriginIsolated){
    single=true
-   job=r.job=prepare()
+   job=r.job=prepare(key)
    ready=await job.loaded
   }
   if(reco!==r)return null
-  if(ready){
-   r.status='Đang nhận chữ trên máy…';sync()
+  if(ready&&session===job){
+   r.status=modes[key]+' đang nhận chữ…';sync()
    const text=await new Promise(resolve=>{
     job.finish=resolve
     job.worker.postMessage({samples},[samples.buffer])
    })
    if(text!==false)return text
   }
-  knownReady=false
-  throw Error('Máy chưa chạy được PhoWhisper. Hãy kiểm tra gói mic, đóng bớt thẻ hoặc thử mic thường.')
+  const id=packs[key]
+  window.KSOffline.voicePack('status',id).then(present=>{
+   if(!present){readyPacks.delete(id);sync()}
+  }).catch(()=>{})
+  throw Error('Máy chưa chạy được '+modes[key]+'. Hãy kiểm tra gói mic, đóng bớt thẻ hoặc thử mic thường.')
  }
+ // Use separate workers in sequence so both models never need to fit in memory at once.
+ async function compare(samples,r){
+  const rows=[]
+  for(const key of ['zip','local']){
+   release()
+   const start=performance.now()
+   let text='',error=''
+   try{
+    r.job=prepare(key)
+    text=await offline(key==='zip'?samples.slice():samples,r,key)
+   }catch{error='Chưa chạy được '+modes[key]+'. Kiểm tra gói mic và bộ nhớ máy.'}
+   if(reco!==r)return null
+   const seconds=((performance.now()-start)/1000).toLocaleString('vi-VN',{maximumFractionDigits:2})
+   release()
+   rows.push({key,text,seconds,error})
+  }
+  clearTimeout(r.timeout)
+  if(reco!==r)return null
+  if($('modal').open)throw Error('Hãy đóng hộp thoại rồi thử so sánh lại.')
+  const cards=rows.map(({key,text,seconds,error},i)=>
+   '<section class="micResult"><div><strong>'+modes[key]+'</strong><small>'+seconds+' giây</small></div>'+
+   (text?.trim()?'<p>'+html(dictated(text))+'</p><button class="btn pale" type="button" data-use-mic="'+i+'">Dùng bản '+modes[key]+'</button>':
+    '<p>'+html(error||'Không nghe rõ lời đọc.')+'</p>')+'</section>').join('')
+  modal('So sánh hai mic','<p class="aiTip">Cùng một bản ghi. Thời gian gồm cả lúc mở mô hình. Chọn một bản để thêm vào Nội dung.</p>'+cards,btn('close','Bỏ qua','','btn pale'))
+  const dialog=$('modal')
+  return new Promise(resolve=>{
+   const finish=text=>{
+    dialog.removeEventListener('close',cancel)
+    r.cancelCompare=null
+    if(dialog.open)dialog.close()
+    resolve(text)
+   }
+   const cancel=()=>finish(null)
+   r.cancelCompare=cancel
+   dialog.addEventListener('close',cancel,{once:true})
+   for(const b of dialog.querySelectorAll('[data-use-mic]'))b.onclick=()=>finish(rows[+b.dataset.useMic].text)
+  })
+ }
+
  async function start(){
-  if(mode==='local'&&!knownReady){
-   knownReady=await window.KSOffline.voicePack().catch(()=>false)
-   if(mode!=='local'||view!=='entry'||reco)return
-   if(!knownReady)return packDialog()
+  const key=mode,id=packs[key]
+  if(!id||reco)return
+  if(!readyPacks.has(id)){
+   const ready=await window.KSOffline.voicePack('status',id).catch(()=>false)
+   if(mode!==key||view!=='entry'||reco)return
+   if(!ready)return packDialog(key)
+   readyPacks.add(id)
   }
   if(!navigator.mediaDevices?.getUserMedia||!window.AudioWorkletNode)return keyboardHelp('Thiết bị này chưa hỗ trợ ghi âm cho mic AI.')
-  const before=raw,r={pcm:true,starting:true}
+  const before=raw,r={pcm:true,starting:true,compare:both()&&$('compareMics')?.checked}
   let stream,context,source,node,interval,deadline,flushTimer,waitFlush
   const blocks=[]
   let length=0
@@ -135,7 +206,7 @@ window.KSMic=(()=>{
    context=source=node=stream=null
   }
   r.abort=()=>{
-   closeMic();blocks.length=0;waitFlush?.();release()
+   closeMic();blocks.length=0;waitFlush?.();r.cancelCompare?.();release()
    clearTimeout(r.timeout)
   }
   const fail=msg=>{
@@ -160,7 +231,7 @@ window.KSMic=(()=>{
     for(let i=0;i<samples.length;i++)samples[i]=input[Math.floor(i*rate/16000)]
     if(!samples.some(v=>Math.abs(v)>.008))return fail('Không có tiếng trong bản ghi. Hãy kiểm tra micro.')
     r.timeout=setTimeout(()=>fail('Nhận giọng quá lâu. Bản nháp được giữ nguyên.'),180000)
-    const text=await offline(samples,r)
+    const text=r.compare?await compare(samples,r):await offline(samples,r,key)
     if(reco!==r)return
     if(text===null)return stopVoice()
     if(!text?.trim())return fail('Không nghe rõ. Hãy thử đọc lại.')
@@ -172,7 +243,7 @@ window.KSMic=(()=>{
     remember();raw=next;$('raw').value=raw;syncHistory()
     clearTimeout(r.timeout)
     if(document.hidden)release()
-    else idle=setTimeout(release,60000)
+    else if(session)idle=setTimeout(release,60000)
     endVoice(r)
    }catch(e){
     fail(e instanceof TypeError?'Không đọc được bản ghi. Hãy thử mic thường.':e.message)
@@ -183,7 +254,8 @@ window.KSMic=(()=>{
    try{context=new AudioContext({sampleRate:16000})}catch{context=new AudioContext()}
    const ready=Promise.all([context.resume(),context.audioWorklet.addModule('mic-pcm.js')])
    ready.catch(()=>{})
-   const acquired=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})
+   // Request the unfiltered signal for Zipformer and for the shared comparison input.
+   const acquired=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:key==='local'&&!r.compare}})
    if(reco!==r){acquired.getTracks().forEach(t=>t.stop());return}
    stream=acquired
    deadline=setTimeout(()=>fail('Không khởi động được mic. Hãy thử lại.'),12000)
@@ -202,7 +274,8 @@ window.KSMic=(()=>{
    stream.getAudioTracks()[0].onended=()=>fail('Micro đã ngắt kết nối.')
    source.connect(node);node.connect(context.destination)
    r.starting=false;r.began=Date.now();sync()
-   r.job=prepare()
+   if(r.compare)release()
+   else r.job=prepare(key)
    interval=setInterval(sync,500)
    deadline=setTimeout(()=>{if(reco===r&&!r.stopping)finishVoice()},30000)
   }catch(e){fail(e.name==='NotAllowedError'?'Hãy cho phép Kính Sớ dùng micro.':'Không mở được mic. Hãy kiểm tra thiết bị hoặc thử mic thường.')}
@@ -213,13 +286,13 @@ window.KSMic=(()=>{
   else if(!reco?.pcm)release()
  })
  window.addEventListener('pagehide',()=>{if(reco?.pcm)stopVoice();release()})
- function removed(){
-  knownReady=false
-  if(reco?.pcm)stopVoice()
-  release()
-  mode='browser';volumeUI()
+ function removed(id){
+  readyPacks.delete(id)
+  if(reco?.pcm&&(packs[mode]===id||reco.compare))stopVoice()
+  if(packs[mode]===id)activate(readyPacks.has('voice')?'local':readyPacks.has('zip')?'zip':'browser')
+  else sync()
  }
- return {controls,sync,select,install,start,preferLocal,release,removed,get mode(){return mode}}
+ return {controls,sync,select,install,start,installed,release,removed,get mode(){return mode}}
 })()
 
 ;
@@ -4284,7 +4357,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.5.1').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.6.0').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4383,7 +4456,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.5.1')
+ await script('xem.js?v=2.6.0')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4688,10 +4761,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.5.1')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.6.0')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.5.1'),script('decoder.js?v=2.5.1')])
+    await Promise.all([script('encoder.js?v=2.6.0'),script('decoder.js?v=2.6.0')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4934,7 +5007,7 @@ function guide(){
   ['Nhập nhiều hộ hoặc nhiều mẫu','Mỗi hộ cách nhau một dòng trống hoặc nói “hộ tiếp theo”. Tối đa 10 hộ mỗi lượt nhập. Trong Sổ gia đình, đánh dấu các hộ, bấm Chọn mẫu sớ, tích các mẫu rồi bấm Lập lô. Soát từng lô theo khổ giấy.'],
   ['Khi web hỏi “Có phải ý bạn là…?”','Ví dụ, “sinh năm 06” cần xác nhận năm đầy đủ. Chọn một phương án cho từng đoạn, rồi bấm <b>Xác nhận và tách</b>. Nếu đều sai, chọn <b>Tự sửa đoạn này</b>. Nút Tách thông tin phân tích văn bản trên thiết bị.'],
   ['Gợi ý AI có gửi dữ liệu đi không?','Chỉ khi bạn bấm <b>Gửi cho AI</b>, đoạn chữ đã xem trước mới được gửi tới Cloudflare Workers AI. Bạn có thể bôi đen một đoạn để gửi riêng. So sánh, sửa lại rồi chọn <b>Dùng và tách</b> hoặc <b>Giữ bản gốc</b>. AI cần mạng và có giới hạn lượt dùng trên website.'],
-  ['Chọn micro trên website','<b>Mic thường</b> dùng dịch vụ của trình duyệt và có thể gửi âm thanh qua mạng. <b>PhoWhisper</b> xử lý ngay trên máy. Chọn Tải gói mic (khoảng 320 MB) rồi mở lại trang để dùng nhiều luồng nếu máy hỗ trợ. Khi đã cài, Kính Sớ ưu tiên PhoWhisper. Mỗi lượt ghi tối đa 30 giây. Bấm mic lần nữa để dừng sớm. Soát chữ trước khi tách hoặc chọn Gợi ý AI nếu muốn gửi văn bản để phân tích thêm.'],
+  ['Chọn micro trên website','<b>Mic thường</b> dùng dịch vụ của trình duyệt và có thể gửi âm thanh qua mạng. <b>PhoWhisper Small</b> (320 MB) và <b>Zipformer 30M</b> (51 MB, phi thương mại) chạy trên thiết bị. Chọn từng mic để tải riêng qua Wi-Fi. Đọc tối đa 30 giây rồi nhấn dừng. Nếu đã cài cả hai, bật <b>So sánh cùng bản ghi</b> trước khi đọc. Chọn bản đúng để thêm vào Nội dung hoặc bấm Bỏ qua.'],
   ['Đọc từ ảnh và giọng nói','Chọn ảnh, khoanh vùng rồi bấm Đọc vùng đã chọn. Soát tên, dấu và năm sinh trước khi bấm Thêm vào nội dung. Chỉ chọn Mỗi dòng là một hộ riêng nếu các dòng thuộc các hộ khác nhau. Có thể nói “dấu phẩy” hoặc “xuống dòng”. Giọng nói có thể dùng mạng của nhà cung cấp trình duyệt.'],
   ['Ngày lễ, gia tiên và Excel','Trong Thông tin cúng, chọn ngày dương để đổi sang âm lịch hoặc điền ngày âm và kiểm tra tháng nhuận. Ví dụ “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990”. Để tải Excel, bấm vào ảnh mẫu rồi chọn Tải sổ Excel. Excel dùng từ điển riêng.'],
   ['Dùng chung với nhóm','Lưu hộ cá nhân trước. Vào Nhóm để tạo sổ hoặc tham gia bằng mã mời. Chủ sổ tạo đợt lễ. Người nhập chọn hộ gửi soát, người soát duyệt, bàn in nhận lô. Chỉ xác nhận đã in hoặc đã giao khi đã kiểm tra thực tế. Giữ kín mã cá nhân.'],
@@ -5490,7 +5563,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.5.1",packs={"voice":["transformers.min.js","ort-wasm-simd-threaded.jsep.wasm","ort-wasm-simd-threaded.jsep.mjs","pho/small/config.json","pho/small/tokenizer_config.json","pho/small/generation_config.json","pho/small/tokenizer.json","pho/small/preprocessor_config.json","pho/small/onnx/encoder_model_quantized.onnx","pho/small/onnx/decoder_model_merged_quantized.onnx"],"core":["pho-worker.js","mic-pcm.js","index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.6.0",packs={"voice":["transformers.min.js","ort-wasm-simd-threaded.jsep.wasm","ort-wasm-simd-threaded.jsep.mjs","pho/small/config.json","pho/small/tokenizer_config.json","pho/small/generation_config.json","pho/small/tokenizer.json","pho/small/preprocessor_config.json","pho/small/onnx/encoder_model_quantized.onnx","pho/small/onnx/decoder_model_merged_quantized.onnx"],"zip":["zip-worker.js","sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip30/encoder.int8.onnx","zip30/decoder.onnx","zip30/joiner.int8.onnx","zip30/tokens.txt"],"core":["pho-worker.js","mic-pcm.js","index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 // Shared by the installed web app and the separate update page.
 const UpdateSafety=(()=>{
  const key='kinhso.export.v1'
@@ -5577,19 +5650,19 @@ const UpdateSafety=(()=>{
  return {show,markBackup}
 })()
 
-;const sizes={"voice":320,"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
+;const sizes={"voice":320,"zip":51,"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
  const supported=window.isSecureContext&&'serviceWorker' in navigator
  let reg,offer,message='',active='',refresh=false
- const labels={voice:'Mic ngoại tuyến · PhoWhisper Small',print:'In sớ và tải PDF',preview:'Ảnh xem trước 750 mẫu',excel:'Xuất sổ Excel',ocr:'Đọc chữ in',hand:'Bộ đọc chữ viết tay'}
+ const labels={voice:'Mic ngoại tuyến · PhoWhisper Small',zip:'Mic ngoại tuyến · Zipformer 30M (phi thương mại)',print:'In sớ và tải PDF',preview:'Ảnh xem trước 750 mẫu',excel:'Xuất sổ Excel',ocr:'Đọc chữ in',hand:'Bộ đọc chữ viết tay'}
  const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e})
  window.addEventListener('appinstalled',()=>{offer=null;notify('Đã cài Kính Sớ.')})
  function send(worker,op,pack){
   return new Promise((resolve,reject)=>{
    const c=new MessageChannel()
-   const timer=setTimeout(()=>{c.port1.close();reject(Error('Chưa nhận được phản hồi. Hãy thử lại.'))},pack==='voice'?1200000:300000)
+   const timer=setTimeout(()=>{c.port1.close();reject(Error('Chưa nhận được phản hồi. Hãy thử lại.'))},['voice','zip'].includes(pack)?1200000:300000)
    c.port1.onmessage=({data})=>{
     if(data.progress){if($('ksDownload'))$('ksDownload').textContent='Đang xử lý '+data.progress;return}
     clearTimeout(timer);c.port1.close()
@@ -5614,7 +5687,9 @@ const Offline=(()=>{
    })
    watch(reg.installing);reg.addEventListener('updatefound',()=>watch(reg.installing));updated()
    await navigator.serviceWorker.ready
-   if(navigator.serviceWorker.controller)voicePack().then(ready=>{if(ready)window.KSMic.preferLocal()}).catch(()=>{})
+   if(navigator.serviceWorker.controller)send(reg.active,'status').then(({state})=>{
+    window.KSMic.installed(['voice','zip'].filter(k=>state[k]===packs[k].length))
+   }).catch(()=>{})
    if($('ksOffline'))panel()
   }catch{message='Bộ nhớ ngoại tuyến không khả dụng trong trình duyệt này.'}
  }
@@ -5663,7 +5738,7 @@ const Offline=(()=>{
      return '<div class="ksLine ksSheet"><strong>'+label+'<br><small>'+sizes[id]+' MB · '+(done?'Đã lưu':state[id]?'Đã lưu một phần':'Chưa lưu')+'</small></strong>'+
       (done?'':act('save',state[id]?'Tải tiếp':'Tải về',id))+(state[id]?act('delete','Gỡ gói',id):'')+'</div>'
    }).join(''):'')+
-   '<small>Chữ viết tay cần cả gói Đọc chữ in. In cá nhân cần gói In sớ và tải PDF. Làm việc nhóm cần mạng để mở sổ, duyệt, nhận và xuất lô. Gói mic tải từ website và Hugging Face. Mic thường tùy trình duyệt. Gỡ gói không xóa hồ sơ. Hãy sao lưu sổ riêng vì trình duyệt có thể dọn bộ nhớ.</small>'
+   '<small>Chữ viết tay cần cả gói Đọc chữ in. In cá nhân cần gói In sớ và tải PDF. Làm việc nhóm cần mạng để mở sổ, duyệt, nhận và xuất lô. Hai gói mic tải riêng từ website và Hugging Face. Zipformer 30M của hynt dùng giấy phép CC BY-NC-ND 4.0, chỉ dùng phi thương mại. Mic thường tùy trình duyệt. Gỡ gói không xóa hồ sơ. Hãy sao lưu sổ riêng vì trình duyệt có thể dọn bộ nhớ.</small>'
  }
  document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-off]')
@@ -5680,16 +5755,16 @@ const Offline=(()=>{
    }else{
     active=id;panel()
     await send(reg.active,off,id)
-    if(id==='voice'){if(off==='delete')window.KSMic.removed();else window.KSMic.preferLocal(true)}
+    if(['voice','zip'].includes(id)){if(off==='delete')window.KSMic.removed(id);else window.KSMic.installed([id],id)}
     message=labels[id]+(off==='save'?' đã sẵn sàng.':' đã được gỡ.')
    }
   }catch(err){refresh=false;message=err.message;notify(message)}
   finally{active='';panel()}
  })
- async function voicePack(op='status'){
+ async function voicePack(op='status',pack='voice'){
   if(!reg?.active||!navigator.serviceWorker.controller)throw Error('Hãy mở lại website khi có mạng để chuẩn bị chế độ ngoại tuyến.')
-  const result=await send(reg.active,op,'voice')
-  return result.state.voice===packs.voice.length
+  const result=await send(reg.active,op,pack)
+  return result.state[pack]===packs[pack].length
  }
  return {voicePack,markBackup:UpdateSafety.markBackup,open(){modal('Cài đặt và ngoại tuyến','<div class="ksForm" id="ksOffline"></div>');panel()}}
 })()
