@@ -563,12 +563,39 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
 }
 
 .micModes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;background:#eef3ee;border-radius:12px;padding:4px;margin:0 0 9px}
-.micModes button{min-height:42px;padding:5px 2px;border-radius:9px;white-space:normal;line-height:1.25;color:#36564b;font-size:13px;font-weight:500}
+.micModes button{transition:box-shadow .15s;min-height:42px;padding:5px 2px;border-radius:9px;white-space:normal;line-height:1.25;color:#36564b;font-size:13px;font-weight:500}
 .micModes button[aria-pressed=true]{background:#09664f;color:#fff;box-shadow:0 1px 4px #153c3028;font-weight:650}
 .micModes button.micSaved:after{content:" ✓";font-size:.9em}
 .micModes button:focus-visible{outline:2px solid var(--accent)}
 @media(max-width:400px){.micModes button{font-size:12px;min-height:44px}.voiceLabel small{line-height:1.4}}
 @media(min-width:1071px){.capture:has(.micModes) #mic{padding-block:13px;gap:8px}.capture:has(.micModes) .sound{height:84px}.capture:has(.micModes) .captureText{padding-top:12px}}
+.micCompare[hidden],.micResult button[hidden],#skipMic[hidden]{display:none}
+.micCompare:not([hidden]){display:flex;gap:9px;align-items:center;min-height:42px;cursor:pointer;font-weight:550;color:var(--accent);font-size:14px}
+.micCompare input{width:21px;height:21px;flex:none;accent-color:var(--accent)}
+.captureText:has(.micCompare:not([hidden])) .voiceTip{display:none}
+.micResult{border:1px solid var(--line);border-radius:13px;padding:12px;margin-top:8px}
+.micResult>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.micResult small{font-size:13px;color:#486158;font-variant-numeric:tabular-nums}
+.micResult p[role=status]{font-size:16px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0}
+.modalBody:has(.micResult) .aiTip{margin:0;line-height:1.5}
+.micResult .btn{width:100%}
+@media(min-width:681px) and (max-width:1070px){.captureText:has(.micCompare:not([hidden])) .btn[data-act=parse]{margin-top:0;float:none;width:100%}}
+
+@media(min-width:1071px) and (max-height:840px){
+ .capture:has(.micModes) #mic{flex-direction:row;align-items:center;justify-content:center;gap:22px;padding:24px 14px;min-height:106px}
+ .capture:has(.micModes) .sound{width:60px;height:60px}
+ .capture:has(.micModes) .wave{display:none}
+ .capture:has(.micModes) .micIcon{width:56px;height:56px}
+ .capture:has(.micModes) .voiceLabel{text-align:left;min-width:0;white-space:normal}
+}
+
+@media(max-width:460px){
+ .micResult{padding:10px 12px}
+ .micResult>div{gap:1px}
+ .micResult small{width:100%}
+ #modal:has(.micResult) :is(.modalHead,.modalFoot){padding-block:9px}
+ .modalBody:has(.micResult){padding-block:12px}
+}
 
 .updateCheck{line-height:1.5;font-size:16px;overflow-wrap:anywhere}
 .updateCheck .updateAlert{border:2px solid #d78b36;border-radius:13px;padding:16px;background:#fff5df;color:#633402}

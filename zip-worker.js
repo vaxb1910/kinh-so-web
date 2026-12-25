@@ -2,11 +2,14 @@
 'use strict'
 importScripts('./sherpa-onnx-wasm-web.js','./sherpa-onnx-asr.js')
 let recognizer
-async function init(){
+async function init(model){
+ const folders={zip:'zip30',zip78:'zip78',zip150:'zip150'}
+ if(!Object.hasOwn(folders,model))throw Error('Unknown model')
+ const folder=folders[model]
  const module=await SherpaOnnx()
  const files=['encoder.int8.onnx','decoder.onnx','joiner.int8.onnx','tokens.txt']
  for(const file of files){
-  const res=await fetch('./zip30/'+file,{mode:'same-origin'})
+  const res=await fetch('./'+folder+'/'+file,{mode:'same-origin'})
   if(!res.ok)throw Error('Missing '+file)
   module.FS.writeFile('/'+file,new Uint8Array(await res.arrayBuffer()),{canOwn:true})
  }
@@ -23,7 +26,7 @@ async function init(){
 self.onmessage=async({data})=>{
  try{
   if(!recognizer){
-   await init()
+   await init(data.model)
    self.postMessage({ready:true,threads:1})
   }
   if(!data.samples)return
@@ -31,8 +34,9 @@ self.onmessage=async({data})=>{
   try{
    stream.acceptWaveform(16000,data.samples)
    recognizer.decode(stream)
-   // The Vietnamese model returns upper case. Use the same name and year parser as the other mics.
-   self.postMessage({text:recognizer.getResult(stream).text.trim().normalize('NFC').toLowerCase()})
+   // Show the unparsed transcript on request, while the parser expects lower case.
+   const original=recognizer.getResult(stream).text.trim().normalize('NFC')
+   self.postMessage({original,text:original.toLowerCase()})
   }finally{stream.free()}
  }catch(e){self.postMessage({error:String(e.message).slice(0,240)})}
 }
