@@ -1,8 +1,8 @@
 'use strict'
 // Web-only microphone modes. No automatic fallback from local processing to a network service.
 window.KSMic=(()=>{
- const modes={browser:'Mic thường',cloud:'Trực tuyến',local:'Ngoại tuyến'}
- let mode='browser',downloading=false,knownReady=false
+ const modes={browser:'Mic thường',local:'PhoWhisper'}
+ let mode='browser',downloading=false,knownReady=false,chosen=false
  function controls(){
   return '<div class="micModes" role="group" aria-label="Chế độ micro">'+Object.entries(modes).map(([key,label])=>
    '<button type="button" data-act="micMode:'+key+'" aria-pressed="'+(key===mode)+'">'+label+'</button>').join('')+'</div>'
@@ -18,7 +18,7 @@ window.KSMic=(()=>{
   $('mic').querySelector('b').textContent=r?.starting?'Hủy mở mic':r?.stopping?'Hủy xử lý':r?'Dừng ghi':'Nhấn để đọc'
   $('mic').querySelector('small').textContent=r?.starting?'Đang mở micro…':r?.stopping?r.status||'Đang nhận giọng…':r?
    'Đang ghi · '+Math.min(30,Math.floor((Date.now()-r.began)/1000))+' / 30 giây':
-   mode==='cloud'?'Whisper · Hỏi trước khi gửi':downloading?'Đang tải PhoWhisper…':'PhoWhisper · Xử lý trên máy'
+   downloading?'Đang tải PhoWhisper…':'PhoWhisper · Xử lý trên máy'
  }
  const back=()=>btn('close','Quay lại','','btn pale')
  function packDialog(){
@@ -34,7 +34,8 @@ window.KSMic=(()=>{
    knownReady=await window.KSOffline.voicePack('save')
    if(!knownReady)throw Error()
    if(progress.isConnected&&$('modal').open)$('modal').close()
-   notify('Đã tải gói mic. Chọn Ngoại tuyến và nhấn để đọc.')
+   preferLocal(mode==='local')
+   notify('Đã tải gói mic. Mở lại trang để tăng tốc trên máy hỗ trợ.')
   }catch{
    if(progress.isConnected&&$('modal').open)modal('Chưa tải xong gói mic','<p>Kiểm tra dung lượng và kết nối rồi tải tiếp. Bạn vẫn dùng được mic thường.</p>',back()+btn('downloadVoice','Tải tiếp','','btn primary'))
    else notify('Chưa tải xong gói mic. Hãy kiểm tra dung lượng và mạng.')
@@ -42,54 +43,77 @@ window.KSMic=(()=>{
  }
  async function select(key){
   if(reco||!Object.hasOwn(modes,key))return
+  chosen=true
+  if(key!=='local')release()
   mode=key;volumeUI()
   if(mode==='local'){
    knownReady=await window.KSOffline.voicePack().catch(()=>false)
    if(mode===key&&!knownReady&&!reco&&view==='entry'&&!$('modal').open)packDialog()
   }
  }
- function wav(samples){
-  const bytes=new Uint8Array(44+samples.length*2),v=new DataView(bytes.buffer)
-  const text=(i,s)=>bytes.set(new TextEncoder().encode(s),i)
-  const u32=(i,n)=>v.setUint32(i,n,true),u16=(i,n)=>v.setUint16(i,n,true)
-  text(0,'RIFF');u32(4,bytes.length-8);text(8,'WAVEfmt ');u32(16,16);u16(20,1);u16(22,1)
-  u32(24,16000);u32(28,32000);u16(32,2);u16(34,16);text(36,'data');u32(40,bytes.length-44)
-  for(let i=0;i<samples.length;i++)v.setInt16(44+i*2,Math.round(Math.min(1,Math.max(-1,samples[i]))*32767),true)
-  return bytes
+ function preferLocal(explicit=false){
+  knownReady=true
+  if(reco||(!explicit&&chosen)||!navigator.mediaDevices?.getUserMedia||!window.AudioWorkletNode)return
+  mode='local';volumeUI()
  }
- async function online(samples,r){
-  const allowed=await new Promise(resolve=>{
-   modal('Gửi bản ghi cho Whisper?','<p>Chỉ gửi <b>'+Math.ceil(samples.length/16000)+' giây âm thanh</b> vừa ghi tới Cloudflare Workers AI để nhận chữ tiếng Việt. Không gửi sổ gia đình.</p><p>Nếu hủy, bản ghi sẽ bị bỏ và nội dung trước đó được giữ nguyên.</p>',
-    btn('close','Hủy bản ghi','','btn pale')+'<button type="button" id="sendVoice" class="btn primary">Gửi để nhận chữ</button>')
-   const dialog=$('modal'),send=$('sendVoice'),cancel=()=>resolve(false)
-   r.controller.signal.addEventListener('abort',()=>{if(send.isConnected&&dialog.open)dialog.close();resolve(false)},{once:true})
-   dialog.addEventListener('close',cancel,{once:true})
-   $('sendVoice').onclick=()=>{dialog.removeEventListener('close',cancel);dialog.close();resolve(true)}
-  })
-  if(!allowed||reco!==r)return null
-  r.status='Whisper đang nhận chữ…';sync()
-  const response=await fetch('https://kinhso-goi-y.checkin-license-server.workers.dev/v1/voice',{
-   method:'POST',headers:{'Content-Type':'audio/wav'},credentials:'omit',cache:'no-store',redirect:'error',
-   body:wav(samples),signal:r.controller.signal
-  })
-  const data=await response.json()
-  if(!response.ok)throw Error(({slow:'Quá nhiều lượt trong một phút. Vui lòng chờ một chút.',daily:'Đã hết lượt mic trực tuyến. Lượt mới lúc 7 giờ sáng giờ Việt Nam. Hãy dùng mic thường hoặc ngoại tuyến.',unclear:'Không nghe rõ. Hãy đọc lại gần mic hơn.'})[data.code]||'Dịch vụ nhận giọng đang bận.')
-  return data.text
+ // Keep one model for a short burst of recordings. Stop it on cancel or when leaving.
+ let session,idle,single=false
+ function release(){
+  clearTimeout(idle)
+  const old=session
+  session=null
+  if(!old)return
+  clearTimeout(old.watch)
+  old.worker.terminate()
+  old.ready(false)
+  old.finish?.(null)
  }
- function offline(samples,r){
+ function prepare(){
+  clearTimeout(idle)
+  if(session)return session
+  const worker=new Worker('pho-worker.js',{type:'module'})
+  const job=session={worker}
+  job.loaded=new Promise(resolve=>{job.ready=resolve})
+  const failed=()=>{
+   if(session!==job)return
+   const finish=job.finish
+   job.finish=null
+   release()
+   finish?.(false)
+  }
+  worker.onerror=worker.onmessageerror=failed
+  worker.onmessage=({data})=>{
+   if(session!==job)return
+   if(data.error)return failed()
+   if(data.ready){clearTimeout(job.watch);job.ready(true);return}
+   const done=job.finish
+   job.finish=null
+   done?.(data.text)
+  }
+  job.watch=setTimeout(failed,single?45000:20000)
+  worker.postMessage({single})
+  return job
+ }
+ async function offline(samples,r){
   r.status='Đang mở PhoWhisper…';sync()
-  return new Promise((resolve,reject)=>{
-   const worker=r.worker=new Worker('pho-worker.js',{type:'module'})
-   const fail=()=>{knownReady=false;reject(Error('Máy chưa chạy được PhoWhisper. Hãy kiểm tra gói mic, đóng bớt thẻ hoặc thử mic thường.'))}
-   r.controller.signal.addEventListener('abort',()=>resolve(null),{once:true})
-   worker.onerror=fail
-   worker.onmessage=({data})=>{
-    if(data.error)fail()
-    else if(data.ready){r.status='Đang nhận chữ trên máy…';sync()}
-    else resolve(data.text)
-   }
-   worker.postMessage({samples},[samples.buffer])
-  })
+  let job=r.job
+  let ready=await job.loaded
+  if(!ready&&reco===r&&!single&&self.crossOriginIsolated){
+   single=true
+   job=r.job=prepare()
+   ready=await job.loaded
+  }
+  if(reco!==r)return null
+  if(ready){
+   r.status='Đang nhận chữ trên máy…';sync()
+   const text=await new Promise(resolve=>{
+    job.finish=resolve
+    job.worker.postMessage({samples},[samples.buffer])
+   })
+   if(text!==false)return text
+  }
+  knownReady=false
+  throw Error('Máy chưa chạy được PhoWhisper. Hãy kiểm tra gói mic, đóng bớt thẻ hoặc thử mic thường.')
  }
  async function start(){
   if(mode==='local'&&!knownReady){
@@ -97,9 +121,8 @@ window.KSMic=(()=>{
    if(mode!=='local'||view!=='entry'||reco)return
    if(!knownReady)return packDialog()
   }
-  if(mode==='cloud'&&!navigator.onLine)return notify('Cần mạng để dùng Whisper. Chọn Ngoại tuyến để xử lý trên máy.')
   if(!navigator.mediaDevices?.getUserMedia||!window.AudioWorkletNode)return keyboardHelp('Thiết bị này chưa hỗ trợ ghi âm cho mic AI.')
-  const before=raw,kind=mode,r={pcm:true,starting:true,controller:new AbortController()}
+  const before=raw,r={pcm:true,starting:true}
   let stream,context,source,node,interval,deadline,flushTimer,waitFlush
   const blocks=[]
   let length=0
@@ -112,7 +135,7 @@ window.KSMic=(()=>{
    context=source=node=stream=null
   }
   r.abort=()=>{
-   closeMic();blocks.length=0;waitFlush?.();r.worker?.terminate();r.controller.abort()
+   closeMic();blocks.length=0;waitFlush?.();release()
    clearTimeout(r.timeout)
   }
   const fail=msg=>{
@@ -136,8 +159,8 @@ window.KSMic=(()=>{
     blocks.length=0
     for(let i=0;i<samples.length;i++)samples[i]=input[Math.floor(i*rate/16000)]
     if(!samples.some(v=>Math.abs(v)>.008))return fail('Không có tiếng trong bản ghi. Hãy kiểm tra micro.')
-    r.timeout=setTimeout(()=>fail('Nhận giọng quá lâu. Bản nháp được giữ nguyên.'),kind==='cloud'?90000:180000)
-    const text=kind==='cloud'?await online(samples,r):await offline(samples,r)
+    r.timeout=setTimeout(()=>fail('Nhận giọng quá lâu. Bản nháp được giữ nguyên.'),180000)
+    const text=await offline(samples,r)
     if(reco!==r)return
     if(text===null)return stopVoice()
     if(!text?.trim())return fail('Không nghe rõ. Hãy thử đọc lại.')
@@ -147,9 +170,12 @@ window.KSMic=(()=>{
     const next=before.trimEnd()+gap+segment
     if(next.length>30000)return fail('Nội dung vượt 30.000 ký tự. Hãy tách một phần trước.')
     remember();raw=next;$('raw').value=raw;syncHistory()
-    r.abort();endVoice(r)
+    clearTimeout(r.timeout)
+    if(document.hidden)release()
+    else idle=setTimeout(release,60000)
+    endVoice(r)
    }catch(e){
-    fail(e instanceof TypeError?'Không thể nhận giọng lúc này. Hãy kiểm tra mạng hoặc thử mic thường.':e.message)
+    fail(e instanceof TypeError?'Không đọc được bản ghi. Hãy thử mic thường.':e.message)
    }
   }
   reco=r;$('voiceChoices').hidden=true;volumeUI()
@@ -176,13 +202,24 @@ window.KSMic=(()=>{
    stream.getAudioTracks()[0].onended=()=>fail('Micro đã ngắt kết nối.')
    source.connect(node);node.connect(context.destination)
    r.starting=false;r.began=Date.now();sync()
+   r.job=prepare()
    interval=setInterval(sync,500)
    deadline=setTimeout(()=>{if(reco===r&&!r.stopping)finishVoice()},30000)
   }catch(e){fail(e.name==='NotAllowedError'?'Hãy cho phép Kính Sớ dùng micro.':'Không mở được mic. Hãy kiểm tra thiết bị hoặc thử mic thường.')}
  }
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&reco?.pcm&&!reco.stopping&&!reco.starting)stopVoice()})
- window.addEventListener('pagehide',()=>{if(reco?.pcm)stopVoice()})
- return {controls,sync,select,install,start,removed(){knownReady=false},get mode(){return mode}}
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)return
+  if(reco?.pcm&&!reco.stopping)stopVoice()
+  else if(!reco?.pcm)release()
+ })
+ window.addEventListener('pagehide',()=>{if(reco?.pcm)stopVoice();release()})
+ function removed(){
+  knownReady=false
+  if(reco?.pcm)stopVoice()
+  release()
+  mode='browser';volumeUI()
+ }
+ return {controls,sync,select,install,start,preferLocal,release,removed,get mode(){return mode}}
 })()
 
 ;
@@ -4202,7 +4239,7 @@ function age(m){
 }
 function reviewAgain(){ $('review').innerHTML=review();refreshLunarIssue();scrollSave() }
 function begin(h){if(reco)stopVoice();editing=h?.id||'';batch=[h?structuredClone(h):blank()];active=0;batch[0].checked=true;raw=parsedText='';editorDirty=false;tab='members';undo=[];redo=[];saveDraft();go('entry')}
-function go(v){if(v!=='templates'){jobs=[];activeJob=null;onlyFav=false}if(v==='records'){statusFilter='';dayFilter=''}if(reco&&v!=='entry')stopVoice();view=v;term='';page=0;cat='';recordGroup='';filter='';document.body.classList.remove('menuOpen');render();window.scrollTo(0,0)}
+function go(v){if(v!=='templates'){jobs=[];activeJob=null;onlyFav=false}if(v==='records'){statusFilter='';dayFilter=''}if(v!=='entry'){if(reco)stopVoice();window.KSMic?.release()}view=v;term='';page=0;cat='';recordGroup='';filter='';document.body.classList.remove('menuOpen');render();window.scrollTo(0,0)}
 
 function search(ph){return '<label class="search">'+ic('Search')+'<input id="query" type="search" aria-label="Tìm" placeholder="'+ph+'" value="'+html(term)+'"></label>'}
 const cardList=(s)=>'<section class="card listing"><div class="filters">'+s+'</div><div id="results"></div></section>'
@@ -4247,7 +4284,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.5.0').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.5.1').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4346,7 +4383,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.5.0')
+ await script('xem.js?v=2.5.1')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4423,6 +4460,36 @@ function offerAI(){
   finally{clearTimeout(timer);d.removeEventListener('close',stop)}
  }
 }
+// Cross-check only the snippet the user approved. Never match against the family book.
+function aiIdentityChecks(source,suggestion){
+ const words=s=>' '+s.normalize('NFC').toLowerCase().replace(/[^\p{L}\d]+/gu,' ').trim()+' '
+ const original=words(source),proposed=words(suggestion),checks=new Set()
+ const warn=s=>checks.add(s)
+ const members=s=>parseBatch(s).flatMap(h=>h.members).filter(m=>m.name)
+ try{
+  const before=members(source),after=members(suggestion)
+  for(const m of after){
+   const name=m.name.replace(/ sinh năm(?: \d{1,2})?$/iu,'').trim()
+   if(!name||name.length>85)continue
+   const key=words(name)
+   if(!original.includes(key)){
+    const same=' '+fold(original)+' '
+    if(same.includes(' '+fold(key)+' '))warn('Kiểm tra dấu trong tên “'+name+'”. AI đã đổi cách viết.')
+    else warn('Không tìm thấy nguyên tên “'+name+'” trong bản gốc. Hãy đối chiếu lại.')
+   }
+   const found=before.filter(x=>words(x.name)===key)
+   if(found.length===1&&found[0].year&&m.year&&m.year!==found[0].year)
+    warn(name+' có năm sinh '+found[0].year+' trong bản gốc, AI ghi '+m.year+'.')
+  }
+  if(before.length>after.length)warn('Bản gốc có thể có '+before.length+' người, gợi ý chỉ còn '+after.length+'. Kiểm tra người bị thiếu.')
+ }catch{/* A selected fragment may contain only part of a record. */}
+ for(const role of ['vợ','chồng','con trai','con gái','con dâu','con rể','người yêu','bố','mẹ']){
+  const count=s=>s.split(' '+role+' ').length-1
+  if(count(original)>count(proposed))warn('Gợi ý có thể thiếu quan hệ “'+role+'”. Kiểm tra lại trước khi tách.')
+ }
+ return [...checks]
+}
+
 function reviewAI(source,suggestion,checks,original,combine){
  const years=s=>numbers(s).match(/(?<!\d)(?:1[5-9]|20)\d{2}(?!\d)/g)||[]
  const known=years(source)
@@ -4434,7 +4501,7 @@ function reviewAI(source,suggestion,checks,original,combine){
    left.splice(i,1);return false
   })
  }
- const warnings=checks.filter(x=>typeof x==='string').slice(0,3)
+ const warnings=aiIdentityChecks(source,suggestion).concat(checks.filter(x=>typeof x==='string').slice(0,3))
  const added=extra(suggestion)
  if(added.length)warnings.unshift('AI tự thêm năm '+added.join(', ')+'. Hãy sửa hoặc xóa năm này trước khi tách.')
  const missing=known.filter(y=>!years(suggestion).includes(y))
@@ -4443,7 +4510,7 @@ function reviewAI(source,suggestion,checks,original,combine){
  const list=warnings.length?'<div class="aiChecks"><b>Cần đối chiếu</b><ul>'+warnings.map(x=>'<li>'+html(x)+'</li>').join('')+'</ul></div>':''
  modal('Có phải ý bạn là…?','<div class="aiReview"><b>Bản gốc</b>'+original+
   '<label for="aiDraft">Gợi ý của AI · Có thể sửa</label><textarea id="aiDraft" rows="5" maxlength="2200"></textarea>'+list+
-  '<p class="aiTip">AI có thể nhầm người hoặc bỏ sót chi tiết. Soát lại tên, quan hệ, năm sinh và địa chỉ. Tách xong bạn vẫn cần bấm Lưu hộ.</p>'+
+  '<p class="aiTip">AI tham khảo cách viết họ tên Việt Nam. Hãy soát lại tên, quan hệ, năm sinh và địa chỉ. Tách xong bạn vẫn cần bấm Lưu hộ.</p>'+
   (warnings.length?'<label class="aiVerify"><input id="aiVerify" type="checkbox">Tôi đã kiểm tra các điểm trên</label>':'')+
   '<div role="alert" id="aiProblem"></div></div>',btn('close','Giữ bản gốc','','btn pale')+
   '<button type="button" id="aiApply" class="btn primary">Dùng và tách</button>')
@@ -4621,10 +4688,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.5.0')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.5.1')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.5.0'),script('decoder.js?v=2.5.0')])
+    await Promise.all([script('encoder.js?v=2.5.1'),script('decoder.js?v=2.5.1')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4867,7 +4934,7 @@ function guide(){
   ['Nhập nhiều hộ hoặc nhiều mẫu','Mỗi hộ cách nhau một dòng trống hoặc nói “hộ tiếp theo”. Tối đa 10 hộ mỗi lượt nhập. Trong Sổ gia đình, đánh dấu các hộ, bấm Chọn mẫu sớ, tích các mẫu rồi bấm Lập lô. Soát từng lô theo khổ giấy.'],
   ['Khi web hỏi “Có phải ý bạn là…?”','Ví dụ, “sinh năm 06” cần xác nhận năm đầy đủ. Chọn một phương án cho từng đoạn, rồi bấm <b>Xác nhận và tách</b>. Nếu đều sai, chọn <b>Tự sửa đoạn này</b>. Nút Tách thông tin phân tích văn bản trên thiết bị.'],
   ['Gợi ý AI có gửi dữ liệu đi không?','Chỉ khi bạn bấm <b>Gửi cho AI</b>, đoạn chữ đã xem trước mới được gửi tới Cloudflare Workers AI. Bạn có thể bôi đen một đoạn để gửi riêng. So sánh, sửa lại rồi chọn <b>Dùng và tách</b> hoặc <b>Giữ bản gốc</b>. AI cần mạng và có giới hạn lượt dùng trên website.'],
-  ['Chọn micro trên website','<b>Mic thường</b> dùng dịch vụ của trình duyệt. <b>Trực tuyến</b> ghi tối đa 30 giây rồi hỏi trước khi gửi âm thanh cho Whisper trên Cloudflare. <b>Ngoại tuyến</b> cần tải PhoWhisper Small khoảng 320 MB một lần, xử lý ngay trên máy. Hai mic AI đều dừng sau 30 giây. Bấm mic lần nữa để dừng sớm. Soát chữ trước khi tách hoặc chọn Gợi ý AI nếu muốn gửi văn bản để phân tích thêm.'],
+  ['Chọn micro trên website','<b>Mic thường</b> dùng dịch vụ của trình duyệt và có thể gửi âm thanh qua mạng. <b>PhoWhisper</b> xử lý ngay trên máy. Chọn Tải gói mic (khoảng 320 MB) rồi mở lại trang để dùng nhiều luồng nếu máy hỗ trợ. Khi đã cài, Kính Sớ ưu tiên PhoWhisper. Mỗi lượt ghi tối đa 30 giây. Bấm mic lần nữa để dừng sớm. Soát chữ trước khi tách hoặc chọn Gợi ý AI nếu muốn gửi văn bản để phân tích thêm.'],
   ['Đọc từ ảnh và giọng nói','Chọn ảnh, khoanh vùng rồi bấm Đọc vùng đã chọn. Soát tên, dấu và năm sinh trước khi bấm Thêm vào nội dung. Chỉ chọn Mỗi dòng là một hộ riêng nếu các dòng thuộc các hộ khác nhau. Có thể nói “dấu phẩy” hoặc “xuống dòng”. Giọng nói có thể dùng mạng của nhà cung cấp trình duyệt.'],
   ['Ngày lễ, gia tiên và Excel','Trong Thông tin cúng, chọn ngày dương để đổi sang âm lịch hoặc điền ngày âm và kiểm tra tháng nhuận. Ví dụ “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990”. Để tải Excel, bấm vào ảnh mẫu rồi chọn Tải sổ Excel. Excel dùng từ điển riêng.'],
   ['Dùng chung với nhóm','Lưu hộ cá nhân trước. Vào Nhóm để tạo sổ hoặc tham gia bằng mã mời. Chủ sổ tạo đợt lễ. Người nhập chọn hộ gửi soát, người soát duyệt, bàn in nhận lô. Chỉ xác nhận đã in hoặc đã giao khi đã kiểm tra thực tế. Giữ kín mã cá nhân.'],
@@ -5423,7 +5490,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.5.0",packs={"voice":["pho-worker.js","transformers.min.js","ort-wasm-simd-threaded.jsep.wasm","ort-wasm-simd-threaded.jsep.mjs","pho/small/config.json","pho/small/tokenizer_config.json","pho/small/generation_config.json","pho/small/tokenizer.json","pho/small/preprocessor_config.json","pho/small/onnx/encoder_model_quantized.onnx","pho/small/onnx/decoder_model_merged_quantized.onnx"],"core":["mic-pcm.js","index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.5.1",packs={"voice":["transformers.min.js","ort-wasm-simd-threaded.jsep.wasm","ort-wasm-simd-threaded.jsep.mjs","pho/small/config.json","pho/small/tokenizer_config.json","pho/small/generation_config.json","pho/small/tokenizer.json","pho/small/preprocessor_config.json","pho/small/onnx/encoder_model_quantized.onnx","pho/small/onnx/decoder_model_merged_quantized.onnx"],"core":["pho-worker.js","mic-pcm.js","index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 // Shared by the installed web app and the separate update page.
 const UpdateSafety=(()=>{
  const key='kinhso.export.v1'
@@ -5547,6 +5614,7 @@ const Offline=(()=>{
    })
    watch(reg.installing);reg.addEventListener('updatefound',()=>watch(reg.installing));updated()
    await navigator.serviceWorker.ready
+   if(navigator.serviceWorker.controller)voicePack().then(ready=>{if(ready)window.KSMic.preferLocal()}).catch(()=>{})
    if($('ksOffline'))panel()
   }catch{message='Bộ nhớ ngoại tuyến không khả dụng trong trình duyệt này.'}
  }
@@ -5612,7 +5680,7 @@ const Offline=(()=>{
    }else{
     active=id;panel()
     await send(reg.active,off,id)
-    if(id==='voice'&&off==='delete')window.KSMic.removed()
+    if(id==='voice'){if(off==='delete')window.KSMic.removed();else window.KSMic.preferLocal(true)}
     message=labels[id]+(off==='save'?' đã sẵn sàng.':' đã được gỡ.')
    }
   }catch(err){refresh=false;message=err.message;notify(message)}
