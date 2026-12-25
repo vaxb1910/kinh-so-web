@@ -6,14 +6,113 @@
 main{width:min(100%,470px);background:white;border:1px solid #dce3dc;border-radius:18px;padding:clamp(20px,5vw,34px)}
 img{display:block;border-radius:14px}h1{font:600 30px Georgia,serif;color:#103f36;margin:16px 0 0}p{margin:12px 0}small{color:#50645a}
 button{display:block;background:#07634f;color:white;font:inherit;font-weight:600;padding:12px 20px;border:0;border-radius:10px;margin:15px 0;cursor:pointer}button[hidden]{display:none}
+.updateCheck{line-height:1.5;font-size:16px;overflow-wrap:anywhere}
+.updateCheck .updateAlert{border:2px solid #d78b36;border-radius:13px;padding:16px;background:#fff5df;color:#633402}
+.updateAlert strong{display:block;font-size:clamp(22px,4vw,27px);line-height:1.25;font-weight:700}
+.updateCheck .updateAlert p{margin:10px 0 0;line-height:1.55}
+.updateCheck #updateBackupState{font-weight:600;color:#8c3411;margin:14px 0 10px;line-height:1.45}
+.updateCheck button{width:100%;border-radius:10px;min-height:46px;padding:10px 12px;font:inherit;font-weight:600;cursor:pointer;margin:0;background:#106750;color:white;white-space:normal}
+.updateCheck button:disabled{opacity:.55;cursor:default}
+.updateCheck small{display:block;margin:7px 0 12px;color:#52645b;font-size:13px}
+.updateCheck #updateBack{border:1px solid #abc4b9;background:#f3f8f4;color:#104634}
+.updateCheck label{cursor:pointer;display:flex;align-items:center;gap:12px;margin:14px 0;padding-top:13px;border-top:1px solid #dde3de;font-size:15px}
+.updateCheck input{accent-color:#106750;flex:none;width:23px;height:23px;margin:0}
+.updateCheck #updateProceed{background:#883e12}
+
 </style></head><body><main>
 <img src="app-192.png" alt="" width="54" height="54">
 <h1>Cập nhật Kính Sớ</h1>
-<p id="message" role="status">Đang kiểm tra phiên bản trên thiết bị…</p>
+<div id="updateGuard" style="margin-top:16px"></div><p id="message" role="status">Đang kiểm tra phiên bản trên thiết bị…</p>
 <button id="retry" type="button" hidden>Thử lại</button>
-<small>Giữ nguyên sổ và bản nháp trên thiết bị. Nếu hồ sơ cũ có địa chỉ trong Gia quyến, chọn <b>Sửa cách tách</b> rồi kiểm tra trước khi lưu.</small>
+<small id="updateHint">Giữ nguyên sổ và bản nháp trên thiết bị. Nếu hồ sơ cũ có địa chỉ trong Gia quyến, chọn <b>Sửa cách tách</b> rồi kiểm tra trước khi lưu.</small>
 </main><script>
-const target='./?v=2.4.1',msg=document.getElementById('message'),retry=document.getElementById('retry')
+// Shared by the installed web app and the separate update page.
+const UpdateSafety=(()=>{
+ const key='kinhso.export.v1'
+ function stored(){
+  const read=(k,fallback)=>JSON.parse(localStorage.getItem(k)??JSON.stringify(fallback))
+  const households=read('kinhso.ho.v1',[]),words=read('kinhso.words.v1',[]),favorites=read('kinhso.favorites.v1',[])
+  const draft=read('kinhso.nhap.v1',null)
+  if(![households,words,favorites].every(Array.isArray)||draft&&(!Array.isArray(draft.batch)||typeof draft.raw!=='string'||draft.batch.some(h=>!h||!Array.isArray(h.members))))throw Error()
+  const data={format:'kinhso-1',households,words,favorites}
+  if(draft&&(draft.raw.trim()||draft.dirty||draft.editing))data.draft={
+   batch:draft.batch,raw:draft.raw,editing:draft.editing||'',dirty:!!draft.dirty,parsed:draft.parsed??(!draft.raw.trim()||draft.batch.some(h=>h.source))
+  }
+  return data
+ }
+ async function digest(json){
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(json))
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+ }
+ async function markBackup(json){
+  try{localStorage.setItem(key,JSON.stringify({time:Date.now(),hash:await digest(json)}))}catch{}
+ }
+ function show(root,{live,blocked=false,back,proceed}){
+  let saved,problem=blocked
+  try{saved=stored()}catch{problem=true}
+  const data=live||saved
+  const json=JSON.stringify(data)
+  if(live&&JSON.stringify(saved)!==json)problem=true
+  const draft=data?.draft,count=data?.households.length||0
+  const hasData=!!(count||draft||data?.favorites.length||data?.words.length)
+  if(!problem&&!hasData)return proceed()
+  root.innerHTML='<div class="updateCheck">'+
+   '<div class="updateAlert" role="alert"><strong id="updateHeading"></strong><p id="updateDetail"></p></div>'+
+   '<p id="updateBackupState" role="status"></p>'+
+   (hasData?'<button type="button" id="updateBackup">Tải bản sao lưu'+(draft?' gồm cả bản nháp':'')+'</button>'+
+    '<small>Tệp riêng tư gồm sổ cá nhân, từ điển và mẫu yêu thích. Sao lưu sổ nhóm riêng trong Quản lý nhóm.</small>':'')+
+   '<button type="button" id="updateBack">Quay lại Kính Sớ</button>'+
+   (!problem?'<label><input type="checkbox" id="updateAck"><span>Tôi đã kiểm tra dữ liệu và muốn tải lại trang.</span></label>'+
+    '<button type="button" id="updateProceed" disabled>Tiếp tục cập nhật</button>':'')+'</div>'
+  const get=id=>root.querySelector('#'+id)
+  const status=get('updateBackupState'),heading=get('updateHeading')
+  const n=draft?.batch.filter(h=>h.members?.some(m=>m.name)).length||0
+  heading.textContent=problem?'Chưa thể cập nhật an toàn':draft?(n?'Bạn còn '+n+' hộ trong bản nháp':'Bạn còn nội dung chưa lưu'):'Kiểm tra bản sao lưu trước khi cập nhật'
+  get('updateDetail').textContent=problem?'Không xác nhận được dữ liệu đã lưu trên thiết bị. Hãy kiểm tra dung lượng, quyền lưu trữ và các thẻ Kính Sớ khác trước khi tải lại.':
+   'Sổ cá nhân có '+count+' hộ đã lưu. '+(draft?'Bản nháp chưa được ghi vào sổ. ':'')+
+   'Cập nhật không xóa sổ hoặc bản nháp. Nếu trình duyệt xóa dữ liệu mà bạn chưa sao lưu, bạn có thể mất toàn bộ sổ cá nhân.'
+  status.textContent=hasData?'Chưa xác nhận được bản sao lưu mới nhất.':'Hãy quay lại kiểm tra dữ liệu.'
+  let downloaded=false
+  if(hasData){
+   digest(json).then(hash=>{
+    const last=JSON.parse(localStorage.getItem(key))
+    if(!downloaded&&last?.hash===hash)status.textContent='Đã yêu cầu tải bản sao của dữ liệu này lúc '+new Date(last.time).toLocaleString('vi-VN')+'. Hãy kiểm tra tệp đã tải.'
+   }).catch(()=>{})
+   get('updateBackup').onclick=()=>{
+    try{
+     const a=document.createElement('a')
+     a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}))
+     a.download='KinhSo-RiengTu-'+Date.now()+'.json'
+     document.body.append(a);a.click();a.remove()
+     setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+     downloaded=true;markBackup(json)
+     status.textContent='Đã yêu cầu tải tệp. Kiểm tra thư mục tải xuống trước khi tiếp tục.'
+     try{localStorage.setItem('kinhso.backup.local',String(Date.now()))}catch{}
+    }catch{status.textContent='Chưa tải được tệp. Hãy quay lại và kiểm tra quyền tải xuống.'}
+   }
+  }
+  get('updateBack').onclick=back
+  if(problem)return
+  const ack=get('updateAck'),next=get('updateProceed')
+  ack.onchange=()=>{next.disabled=!ack.checked}
+  next.onclick=()=>{
+   if(!ack.checked||next.disabled)return
+   try{
+    if(JSON.stringify(stored())!==json)throw Error()
+   }catch{
+    ack.checked=false;ack.disabled=next.disabled=true
+    get('updateBackup').disabled=true
+    status.textContent='Dữ liệu đã thay đổi hoặc không còn đọc được. Quay lại kiểm tra rồi cập nhật lại.'
+    return
+   }
+   next.disabled=ack.disabled=true
+   proceed()
+  }
+ }
+ return {show,markBackup}
+})()
+
+const target='./?v=2.4.2',msg=document.getElementById('message'),retry=document.getElementById('retry')
 function ready(){location.replace(target)}
 async function activate(w){
  const ch=new MessageChannel()
@@ -57,6 +156,13 @@ async function update(){
   retry.hidden=false
  }
 }
-retry.onclick=update
-update()
+function confirmUpdate(){
+ const root=document.getElementById('updateGuard'),hint=document.getElementById('updateHint')
+ retry.hidden=true;msg.hidden=hint.hidden=true
+ UpdateSafety.show(root,{back:()=>location.replace('./'),proceed:()=>{
+  root.replaceChildren();msg.hidden=hint.hidden=false;update()
+ }})
+}
+retry.onclick=confirmUpdate
+confirmUpdate()
 </script></body></html>

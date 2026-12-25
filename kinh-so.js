@@ -3829,7 +3829,13 @@ for(const h of [...db,...batch])if(h?.ceremony?.place)h.ceremony.place=ceremonyP
 const current=()=>batch[active],nameOf=h=>h.label||h.members[0]?.name||'Hộ chưa đặt tên'
 let parsedText=draft.parsed===false?'':batch.some(h=>h.source)?raw:''
 function needsParse(){return !!raw.trim()&&raw!==parsedText}
-function saveDraft(){persist(draftKey,{batch,raw,editing,dirty:editorDirty,parsed:!needsParse()})}
+function draftSnapshot(){return {batch,raw,editing,dirty:editorDirty,parsed:!needsParse()}}
+function saveDraft(){persist(draftKey,draftSnapshot())}
+function personalSnapshot(){
+ const data={format:'kinhso-1',households:db,words:retrieve('kinhso.words.v1',[]),favorites:[...favorites]}
+ if(editorDirty||raw.trim()||editing)data.draft=draftSnapshot()
+ return data
+}
 function snap(){return JSON.stringify({batch,active,editing,raw,parsedText})}
 function remember(){undo.push(snap());if(undo.length>25)undo.shift();redo=[]}
 function restore(from,to){if(!from.length)return;if(reco)stopVoice();to.push(snap());({batch,active,editing,raw,parsedText}=JSON.parse(from.pop()));editorDirty=true;saveDraft();render()}
@@ -3861,7 +3867,7 @@ function nav(){
  document.querySelectorAll('.navItem.on').forEach(t=>t.setAttribute('aria-current','page'))
 }
 function dataMenu(){
- modal('Dữ liệu và thiết bị','<div class="menuLinks">'+(window.KSOffline?btn('offline','Cài đặt và ngoại tuyến','Download',''):'')+btn('import','Nhập hộ từ tệp','FileUp','')+btn('backup','Sao lưu sổ gia đình','Download','')+btn('phone','Mở trên điện thoại','Smartphone','')+btn('guide','Hướng dẫn sử dụng','CircleHelp','')+'</div><p class="privacy">'+(storeOK?'Bạn đã lưu '+db.length+' hộ trên trình duyệt này. Hãy sao lưu trước khi đổi máy hoặc xóa dữ liệu trình duyệt.':'Trình duyệt đang chặn lưu dữ liệu. Hãy tải bản sao trước khi đóng cửa sổ.')+'</p>')
+ modal('Dữ liệu và thiết bị','<div class="menuLinks">'+(window.KSOffline?btn('offline','Cài đặt và ngoại tuyến','Download',''):'')+btn('import','Nhập hộ từ tệp','FileUp','')+btn('backup','Sao lưu sổ và bản nháp','Download','')+btn('phone','Mở trên điện thoại','Smartphone','')+btn('guide','Hướng dẫn sử dụng','CircleHelp','')+'</div><p class="privacy">'+(storeOK?'Bạn đã lưu '+db.length+' hộ trên trình duyệt này. Hãy sao lưu trước khi đổi máy hoặc xóa dữ liệu trình duyệt.':'Trình duyệt đang chặn lưu dữ liệu. Hãy tải bản sao trước khi đóng cửa sổ.')+'</p>')
 }
 function hero(title,sub,help=false){return '<div class="hero"><div class="sky"></div><div class="hero-text"><div class="headingLine"><h1>'+title+'</h1>'+(help?btn('help','Cách dùng','CircleHelp','howTo'):'')+'</div><p>'+sub+'</p></div></div>'}
 function render(){
@@ -4043,7 +4049,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.4.1').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.4.2').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4142,7 +4148,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.4.1')
+ await script('xem.js?v=2.4.2')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4416,10 +4422,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.4.1')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.4.2')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.4.1'),script('decoder.js?v=2.4.1')])
+    await Promise.all([script('encoder.js?v=2.4.2'),script('decoder.js?v=2.4.2')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4604,7 +4610,21 @@ function importList(rows,extra={}){
  if(Array.isArray(extra.favorites))pendingExtras.favorites=extra.favorites.filter(n=>!favorites.has(n)&&forms.some(f=>f.n===n))
  pending=rows.filter(h=>{const key=keyOf(h)
   if(!h.members[0]?.name||keys.has(key)){skip++;return false}keys.add(key);return true})
- modal('Kiểm tra dữ liệu nhập','<p><strong>'+pending.length+' hộ mới</strong> · '+pendingExtras.words.length+' từ mới · '+pendingExtras.favorites.length+' mẫu yêu thích mới / Bỏ qua '+skip+' hộ trùng hoặc thiếu tên.</p><p>So trùng theo tên chủ hộ, năm sinh và địa chỉ. Không ghi đè hộ đã lưu.</p>'+pending.slice(0,12).map(h=>'<p>'+html(nameOf(h))+' / '+html(h.members[0].name)+' / '+h.members.length+' người</p>').join('')+(pending.length>12?'<p>Và '+(pending.length-12)+' hộ khác.</p>':''),btn('close','Hủy','','btn pale')+btn('acceptImport','Nhập '+pending.length+' hộ','Check','btn primary','',!pending.length&&!pendingExtras.words.length&&!pendingExtras.favorites.length))
+ const d=extra.draft
+ const hasDraft=d&&typeof d.raw==='string'&&d.raw.length<=30000&&Array.isArray(d.batch)&&d.batch.length>0&&d.batch.length<=10
+ const allowDraft=hasDraft&&!editing&&!editorDirty&&!raw.trim()
+ if(allowDraft)pendingExtras.draft={raw:d.raw,parsed:d.parsed===true,batch:d.batch.map(h=>{
+  const row=safeImport(h)
+  if(!row.members.length)row.members=[{role:'Chủ hộ'}]
+  row.checked=h.checked!==false
+  return row
+ })}
+ const draftInfo=!hasDraft?'':allowDraft?'<label class="ksCheck"><input type="checkbox" id="restoreDraft">Khôi phục bản nháp để tiếp tục nhập</label>':'<p>Tệp có bản nháp. Hãy lưu xong phần đang nhập rồi mở lại tệp để khôi phục bản nháp.</p>'
+ modal('Kiểm tra dữ liệu nhập',draftInfo+'<p><strong>'+pending.length+' hộ mới</strong> · '+pendingExtras.words.length+' từ mới · '+pendingExtras.favorites.length+' mẫu yêu thích mới / Bỏ qua '+skip+' hộ trùng hoặc thiếu tên.</p><p>So trùng theo tên chủ hộ, năm sinh và địa chỉ. Không ghi đè hộ đã lưu.</p>'+pending.slice(0,12).map(h=>'<p>'+html(nameOf(h))+' / '+html(h.members[0].name)+' / '+h.members.length+' người</p>').join('')+(pending.length>12?'<p>Và '+(pending.length-12)+' hộ khác.</p>':''),btn('close','Hủy','','btn pale')+btn('acceptImport','Nhập '+pending.length+' hộ','Check','btn primary','',!pending.length&&!pendingExtras.words.length&&!pendingExtras.favorites.length&&!allowDraft))
+ if(allowDraft&&!pending.length&&!pendingExtras.words.length&&!pendingExtras.favorites.length){
+  const restore=$('restoreDraft'),accept=$('modal').querySelector('[data-act=acceptImport]')
+  accept.textContent='Khôi phục bản nháp';accept.disabled=true;restore.onchange=()=>{accept.disabled=!restore.checked}
+ }
 }
 function safeImport(h){
  const obj=o=>Object.fromEntries(Object.entries(o||{}).filter(([k,v])=>/^[a-zA-Z]+$/.test(k)&&['string','number','boolean'].includes(typeof v)).map(([k,v])=>[k,typeof v==='boolean'?v:String(v).slice(0,30000)]))
@@ -4647,14 +4667,14 @@ function guide(){
   ['Đọc từ ảnh và giọng nói','Chọn ảnh, khoanh vùng rồi bấm Đọc vùng đã chọn. Soát tên, dấu và năm sinh trước khi bấm Thêm vào nội dung. Chỉ chọn Mỗi dòng là một hộ riêng nếu các dòng thuộc các hộ khác nhau. Có thể nói “dấu phẩy” hoặc “xuống dòng”. Giọng nói có thể dùng mạng của nhà cung cấp trình duyệt.'],
   ['Ngày lễ, gia tiên và Excel','Trong Thông tin cúng, chọn ngày dương để đổi sang âm lịch hoặc điền ngày âm và kiểm tra tháng nhuận. Ví dụ “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990”. Để tải Excel, bấm vào ảnh mẫu rồi chọn Tải sổ Excel. Excel dùng từ điển riêng.'],
   ['Dùng chung với nhóm','Lưu hộ cá nhân trước. Vào Nhóm để tạo sổ hoặc tham gia bằng mã mời. Chủ sổ tạo đợt lễ. Người nhập chọn hộ gửi soát, người soát duyệt, bàn in nhận lô. Chỉ xác nhận đã in hoặc đã giao khi đã kiểm tra thực tế. Giữ kín mã cá nhân.'],
-  ['Sao lưu và dùng khi mất mạng','Sổ cá nhân nằm trên thiết bị. Mở Dữ liệu → Sao lưu sổ gia đình. Sổ nhóm sao lưu riêng trong Quản lý nhóm. Trên website, chọn Dữ liệu → Cài đặt và ngoại tuyến rồi tải gói in khi còn mạng. Cần kết nối để duyệt và nhận lô nhóm.']
+  ['Sao lưu và dùng khi mất mạng','Sổ cá nhân nằm trên thiết bị. Mở Dữ liệu → Sao lưu sổ và bản nháp. Sổ nhóm sao lưu riêng trong Quản lý nhóm. Trên website, chọn Dữ liệu → Cài đặt và ngoại tuyến rồi tải gói in khi còn mạng. Cần kết nối để duyệt và nhận lô nhóm.']
  ]
  const content=steps.map(([title,body],i)=>'<section><span>'+(i+1)+'</span><div><h3>'+title+'</h3><p>'+body+'</p>'+(i===0?'<blockquote>'+GUIDE_EXAMPLE+'</blockquote>':'')+'</div></section>').join('')+topics.map(([title,body])=>'<details><summary>'+title+'</summary><p>'+body+'</p></details>').join('')
  modal('Cách dùng Kính Sớ · '+document.querySelector('meta[name=application-version]').content,'<div class="quickGuide">'+content+'</div>',btn('close','Đóng','','btn pale')+btn('tryGuide',demo?'Thử ví dụ':'Về nhập nhanh','Mic','btn primary'))
 }
 function phone(){
  const url=location.origin+location.pathname
- modal("Dùng trên điện thoại",'<div class="qr">'+qrcodeSvg(url)+'</div><p>Quét mã bằng camera để mở Kính Sớ trên điện thoại.</p><p>Mã này chỉ mở trang web. Để chuyển hồ sơ, chọn <b>Sao lưu sổ gia đình</b> trên máy đang dùng, rồi chọn <b>Nhập hộ từ tệp</b> trên máy mới. Cất tệp sao lưu ở nơi riêng tư.</p>',btn("close","Đã hiểu","Check","btn primary"))
+ modal("Dùng trên điện thoại",'<div class="qr">'+qrcodeSvg(url)+'</div><p>Quét mã bằng camera để mở Kính Sớ trên điện thoại.</p><p>Mã này chỉ mở trang web. Để chuyển hồ sơ, chọn <b>Sao lưu sổ và bản nháp</b> trên máy đang dùng, rồi chọn <b>Nhập hộ từ tệp</b> trên máy mới. Cất tệp sao lưu ở nơi riêng tư.</p>',btn("close","Đã hiểu","Check","btn primary"))
 }
 function qrcodeSvg(s){const q=qrcode(0,'M');q.addData(s);q.make();return q.createSvgTag({cellSize:5,margin:12,scalable:true})}
 const checks={place:'Nơi cúng',day:'Ngày âm lịch',month:'Tháng âm lịch',year:'Năm âm lịch',hour:'Giờ cúng'}
@@ -4860,14 +4880,25 @@ async function action(a,b){
    if($('modal').open)$('modal').close();notify('Đã tạo sổ mới. Mở trong Excel để tính và in.')
   }catch(e){modal('Chưa tạo được tệp','<p>'+html(e.message)+'</p>')}
   });break}
- case 'backup':$('modal').close();
-  if(!db.length)return notify('Chưa có hộ đã lưu để sao lưu.')
-  download(new Blob([JSON.stringify({format:'kinhso-1',households:db,words:retrieve('kinhso.words.v1',[]),favorites:[...favorites]})],{type:'application/json'}),'KinhSo-RiengTu-'+Date.now()+'.json');persist('kinhso.backup.local',Date.now());if(view==='records')render();notify('Bản sao có dữ liệu riêng tư. Hãy cất ở nơi an toàn.');break
- case 'import':document.body.classList.remove('menuOpen');modal('Nhập từ tệp','<p>Chọn bản sao sổ Excel đã khôi phục (.xlsx) hoặc tệp sao lưu của web (.json).</p><p>Với Excel, web đọc gia quyến, địa chỉ chính, thông tin cúng, chính tiến và gia tiên từ DANH SACH. Kiểm tra lại dữ liệu sau khi nhập. Tiến mã và tụng kinh cũng được nhập. Giữ sổ gốc để đối chiếu.</p><p>Tệp chỉ được đọc trên thiết bị này.</p>',btn('close','Đóng','','btn pale')+btn('chooseFile','Chọn tệp','FolderOpen','btn primary'));break
+ case 'backup':{
+  $('modal').close()
+  const data=personalSnapshot()
+  if(!data.households.length&&!data.draft&&!data.words.length&&!data.favorites.length)return notify('Chưa có dữ liệu cá nhân để sao lưu.')
+  const json=JSON.stringify(data)
+  download(new Blob([json],{type:'application/json'}),'KinhSo-RiengTu-'+Date.now()+'.json')
+  window.KSOffline?.markBackup(json);persist('kinhso.backup.local',Date.now())
+  if(view==='records')render();notify('Hãy kiểm tra tệp đã tải và cất ở nơi riêng tư.');break}
+ case 'import':if(reco)stopVoice();document.body.classList.remove('menuOpen');modal('Nhập từ tệp','<p>Chọn bản sao sổ Excel đã khôi phục (.xlsx) hoặc tệp sao lưu của web (.json).</p><p>Với Excel, web đọc gia quyến, địa chỉ chính, thông tin cúng, chính tiến và gia tiên từ DANH SACH. Kiểm tra lại dữ liệu sau khi nhập. Tiến mã và tụng kinh cũng được nhập. Giữ sổ gốc để đối chiếu.</p><p>Tệp chỉ được đọc trên thiết bị này.</p>',btn('close','Đóng','','btn pale')+btn('chooseFile','Chọn tệp','FolderOpen','btn primary'));break
  case 'chooseFile':$('importFile').click();break
  case 'acceptImport':{let next=pending.concat(db);if(!persist(dbKey,next))break;db=next;pending=[];
  if(pendingExtras.words.length&&!persist('kinhso.words.v1',retrieve('kinhso.words.v1',[]).concat(pendingExtras.words)))break
  if(pendingExtras.favorites.length){const merged=new Set([...favorites,...pendingExtras.favorites]);if(!persist(favKey,[...merged]))break;favorites=merged}
+ if($('restoreDraft')?.checked&&pendingExtras.draft&&!editing&&!editorDirty&&!raw.trim()){
+  const d=pendingExtras.draft
+  if(!persist(draftKey,{batch:d.batch,raw:d.raw,editing:'',dirty:true,parsed:d.parsed}))break
+  batch=d.batch;raw=d.raw;parsedText=d.parsed?raw:'';active=0;tab='members';editorDirty=true;undo=[];redo=[]
+  $('modal').close();go('entry');notify('Đã khôi phục bản nháp. Kiểm tra trước khi lưu hộ.');break
+ }
  $('modal').close();go('records');notify('Đã nhập xong. Kiểm tra từng hộ trước khi in.');break}
  }
 }
@@ -5183,8 +5214,94 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.4.1",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
-const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
+const version="2.4.2",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+// Shared by the installed web app and the separate update page.
+const UpdateSafety=(()=>{
+ const key='kinhso.export.v1'
+ function stored(){
+  const read=(k,fallback)=>JSON.parse(localStorage.getItem(k)??JSON.stringify(fallback))
+  const households=read('kinhso.ho.v1',[]),words=read('kinhso.words.v1',[]),favorites=read('kinhso.favorites.v1',[])
+  const draft=read('kinhso.nhap.v1',null)
+  if(![households,words,favorites].every(Array.isArray)||draft&&(!Array.isArray(draft.batch)||typeof draft.raw!=='string'||draft.batch.some(h=>!h||!Array.isArray(h.members))))throw Error()
+  const data={format:'kinhso-1',households,words,favorites}
+  if(draft&&(draft.raw.trim()||draft.dirty||draft.editing))data.draft={
+   batch:draft.batch,raw:draft.raw,editing:draft.editing||'',dirty:!!draft.dirty,parsed:draft.parsed??(!draft.raw.trim()||draft.batch.some(h=>h.source))
+  }
+  return data
+ }
+ async function digest(json){
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(json))
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+ }
+ async function markBackup(json){
+  try{localStorage.setItem(key,JSON.stringify({time:Date.now(),hash:await digest(json)}))}catch{}
+ }
+ function show(root,{live,blocked=false,back,proceed}){
+  let saved,problem=blocked
+  try{saved=stored()}catch{problem=true}
+  const data=live||saved
+  const json=JSON.stringify(data)
+  if(live&&JSON.stringify(saved)!==json)problem=true
+  const draft=data?.draft,count=data?.households.length||0
+  const hasData=!!(count||draft||data?.favorites.length||data?.words.length)
+  if(!problem&&!hasData)return proceed()
+  root.innerHTML='<div class="updateCheck">'+
+   '<div class="updateAlert" role="alert"><strong id="updateHeading"></strong><p id="updateDetail"></p></div>'+
+   '<p id="updateBackupState" role="status"></p>'+
+   (hasData?'<button type="button" id="updateBackup">Tải bản sao lưu'+(draft?' gồm cả bản nháp':'')+'</button>'+
+    '<small>Tệp riêng tư gồm sổ cá nhân, từ điển và mẫu yêu thích. Sao lưu sổ nhóm riêng trong Quản lý nhóm.</small>':'')+
+   '<button type="button" id="updateBack">Quay lại Kính Sớ</button>'+
+   (!problem?'<label><input type="checkbox" id="updateAck"><span>Tôi đã kiểm tra dữ liệu và muốn tải lại trang.</span></label>'+
+    '<button type="button" id="updateProceed" disabled>Tiếp tục cập nhật</button>':'')+'</div>'
+  const get=id=>root.querySelector('#'+id)
+  const status=get('updateBackupState'),heading=get('updateHeading')
+  const n=draft?.batch.filter(h=>h.members?.some(m=>m.name)).length||0
+  heading.textContent=problem?'Chưa thể cập nhật an toàn':draft?(n?'Bạn còn '+n+' hộ trong bản nháp':'Bạn còn nội dung chưa lưu'):'Kiểm tra bản sao lưu trước khi cập nhật'
+  get('updateDetail').textContent=problem?'Không xác nhận được dữ liệu đã lưu trên thiết bị. Hãy kiểm tra dung lượng, quyền lưu trữ và các thẻ Kính Sớ khác trước khi tải lại.':
+   'Sổ cá nhân có '+count+' hộ đã lưu. '+(draft?'Bản nháp chưa được ghi vào sổ. ':'')+
+   'Cập nhật không xóa sổ hoặc bản nháp. Nếu trình duyệt xóa dữ liệu mà bạn chưa sao lưu, bạn có thể mất toàn bộ sổ cá nhân.'
+  status.textContent=hasData?'Chưa xác nhận được bản sao lưu mới nhất.':'Hãy quay lại kiểm tra dữ liệu.'
+  let downloaded=false
+  if(hasData){
+   digest(json).then(hash=>{
+    const last=JSON.parse(localStorage.getItem(key))
+    if(!downloaded&&last?.hash===hash)status.textContent='Đã yêu cầu tải bản sao của dữ liệu này lúc '+new Date(last.time).toLocaleString('vi-VN')+'. Hãy kiểm tra tệp đã tải.'
+   }).catch(()=>{})
+   get('updateBackup').onclick=()=>{
+    try{
+     const a=document.createElement('a')
+     a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}))
+     a.download='KinhSo-RiengTu-'+Date.now()+'.json'
+     document.body.append(a);a.click();a.remove()
+     setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+     downloaded=true;markBackup(json)
+     status.textContent='Đã yêu cầu tải tệp. Kiểm tra thư mục tải xuống trước khi tiếp tục.'
+     try{localStorage.setItem('kinhso.backup.local',String(Date.now()))}catch{}
+    }catch{status.textContent='Chưa tải được tệp. Hãy quay lại và kiểm tra quyền tải xuống.'}
+   }
+  }
+  get('updateBack').onclick=back
+  if(problem)return
+  const ack=get('updateAck'),next=get('updateProceed')
+  ack.onchange=()=>{next.disabled=!ack.checked}
+  next.onclick=()=>{
+   if(!ack.checked||next.disabled)return
+   try{
+    if(JSON.stringify(stored())!==json)throw Error()
+   }catch{
+    ack.checked=false;ack.disabled=next.disabled=true
+    get('updateBackup').disabled=true
+    status.textContent='Dữ liệu đã thay đổi hoặc không còn đọc được. Quay lại kiểm tra rồi cập nhật lại.'
+    return
+   }
+   next.disabled=ack.disabled=true
+   proceed()
+  }
+ }
+ return {show,markBackup}
+})()
+
+;const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
  const supported=window.isSecureContext&&'serviceWorker' in navigator
@@ -5229,6 +5346,24 @@ const Offline=(()=>{
   window.addEventListener('load',start)
  }
  const act=(op,label,param='',main=false)=>'<button type="button" class="btn '+(main?'primary':'outline')+'" data-off="'+op+'" data-id="'+param+'" '+(active?'disabled':'')+'>'+label+'</button>'
+ function confirmUpdate(){
+  if(reco){
+   modal('Micro vẫn đang nghe','<p>Hãy dừng micro và kiểm tra câu cuối trước khi cập nhật.</p>',btn('close','Quay lại','','btn pale'))
+   return
+  }
+  modal('Trước khi cập nhật','<div id="updateGuard"></div>')
+  const live=personalSnapshot()
+  UpdateSafety.show($('updateGuard'),{live,blocked:!storeOK,
+   back:()=>{$('modal').close();if(live.draft&&view!=='entry')go('entry')},
+   proceed:async()=>{
+    modal('Đang cập nhật','<p>Đang tải lại Kính Sớ…</p>')
+    try{
+     if(!reg?.waiting)throw Error('Không còn bản cập nhật chờ cài. Mở lại phần Cài đặt để kiểm tra.')
+     refresh=true;await send(reg.waiting,'activate')
+    }catch(e){refresh=false;modal('Chưa cập nhật được','<p>'+html(e.message)+'</p>',btn('close','Quay lại','','btn pale'))}
+   }
+  })
+ }
  async function panel(){
   const root=$('ksOffline')
   if(!root)return
@@ -5264,8 +5399,7 @@ const Offline=(()=>{
     if(!reg)throw Error('Chưa kết nối được dịch vụ ngoại tuyến.')
     await reg.update();message=reg.installing?'Đang tải bản mới…':'Đã kiểm tra phiên bản.'
    }else if(off==='apply'){
-    if(reco||editorDirty||!storeOK)throw Error('Hãy dừng đọc, lưu hồ sơ và kiểm tra bộ nhớ trước khi cập nhật.')
-    refresh=true;await send(reg.waiting,'activate')
+    confirmUpdate()
    }else{
     active=id;panel()
     await send(reg.active,off,id)
@@ -5274,7 +5408,7 @@ const Offline=(()=>{
   }catch(err){refresh=false;message=err.message;notify(message)}
   finally{active='';panel()}
  })
- return {open(){modal('Cài đặt và ngoại tuyến','<div class="ksForm" id="ksOffline"></div>');panel()}}
+ return {markBackup:UpdateSafety.markBackup,open(){modal('Cài đặt và ngoại tuyến','<div class="ksForm" id="ksOffline"></div>');panel()}}
 })()
 
 window.KSOffline=Offline
