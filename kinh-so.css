@@ -314,6 +314,20 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
 .ksBar,.ksCheck{margin:12px 0}.ksBar label{font-size:14px}.ksBar input,.ksBar select{border:1px solid var(--line);padding:8px;border-radius:8px;background:white;color:inherit;max-width:100%}
 .ksTile{display:flex;flex-direction:column;min-width:0}.ksTile .printCard{width:100%;flex:1}.ksTools{justify-content:space-between;padding:6px;font-size:13px}
 .ksList>div{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.ksList small{color:var(--pigment-22)}
+.editText{gap:4px;flex-wrap:wrap}
+.editText .aiButton{font-weight:600;min-height:36px;border-radius:9px;padding:4px 9px;background:var(--mint);color:var(--accent)}
+.aiSource{background:var(--pigment-14);border:1px solid var(--line);border-radius:10px;padding:12px;line-height:1.6;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:23vh;overflow:auto;margin:6px 0 16px}
+.aiReview{overflow-wrap:anywhere}
+.aiReview label{font-weight:600}
+#aiDraft{min-height:124px;font:inherit;line-height:1.55;font-size:16px;width:100%;margin-bottom:12px;background:white}
+.aiChecks{background:#fff5dc;color:#5b3a00;padding:12px 14px;border-radius:10px;margin-bottom:12px;font-size:14px;line-height:1.55}
+.aiChecks ul{margin:4px 0 0;padding-left:18px}
+.aiTip{font-size:14px;color:var(--muted)}
+.aiVerify{display:flex;gap:10px;align-items:center;min-height:44px;font-size:14px}
+.aiVerify input{flex:none;width:21px;height:21px;accent-color:var(--accent)}
+#aiProblem{font-size:14px;color:#983325}
+#aiPending{padding:14px 0}
+@media(max-width:360px){.editText small{font-size:11px}.editText .aiButton{padding-inline:5px}.editText .muted{padding-inline:0}}
 #readingCheck{display:grid;gap:16px}
 #readingCheck fieldset{min-width:0;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px}
 #readingCheck legend{padding:0 5px;font-weight:600}

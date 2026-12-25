@@ -1,10 +1,12 @@
-# Kính Sớ 2.3.0
+# Kính Sớ 2.4.0
 
 Trong **Dữ liệu → Cài đặt và ngoại tuyến**, kiểm tra trạng thái ứng dụng, cài lên thiết bị và tải gói in trước khi mất mạng. Hãy mở ứng dụng đã cài khi còn mạng để chuẩn bị các gói. Sao lưu riêng dữ liệu cá nhân và nhóm.
 
 Nhập từ ảnh chạy trên thiết bị. Với chữ viết tay, chọn riêng một dòng hoặc tối đa 10 dòng tách rõ và soát từng kết quả với ảnh. Nhập giọng nói phụ thuộc trình duyệt, hỗ trợ lệnh “xuống dòng”, “hộ tiếp theo” và “dấu phẩy”.
 
 Khi nhập nhanh, có thể đọc “vợ tôi tên là…”, “sinh năm hai nghìn sáu” hoặc “nhà ở số năm ngõ mười hai”. Nếu chỉ đọc “sinh năm 06”, chọn năm đầy đủ khi được hỏi. Chọn **Tự sửa đoạn này** nếu gợi ý chưa đúng. Phần phân tích văn bản chạy trên thiết bị.
+
+Bấm **Gợi ý AI** dưới ô Nội dung để xem phần chữ sẽ gửi tới Cloudflare Workers AI. Bôi đen một đoạn nếu chỉ muốn gửi đoạn đó. Bấm **Gửi cho AI**, đối chiếu với bản gốc, sửa trực tiếp rồi chọn **Dùng và tách** hoặc **Giữ bản gốc**. Hồ sơ chỉ được lưu khi bạn bấm **Lưu hộ**. Nút **Tách thông tin** xử lý văn bản trên thiết bị, kể cả khi hết lượt AI. AI chỉ dùng trên website, cần mạng.
 
 Chọn ngày dương để đổi sang âm lịch Việt Nam. Hãy kiểm tra tháng nhuận vì sổ Excel gốc không có trường riêng cho tháng nhuận.
 

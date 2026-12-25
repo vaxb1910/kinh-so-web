@@ -3880,7 +3880,7 @@ function entryPage(){
  const wave=[3,8,15,11,6,9,15,6,20,31,16,11,24,9,16,8,21,37,53,35,24,14,31,21,12,22,13,17,8,11,4].map((n,j)=>'<i style="height:'+n+'px;--n:'+j+'"></i>').join('')
  return hero('Nhập hộ gia đình','Nhập nội dung → Kiểm tra → Chọn mẫu và in',true)+
  '<div class="workspace"><section class="capture"><button data-act="mic" type="button" id="mic"><span class="sound"><span class="wave">'+wave+'</span><span class="micIcon"></span><span class="wave">'+wave+'</span></span><span class="voiceLabel"><b>Nhấn để đọc</b><small></small></span></button>'+
- '<div class="captureText"><div class="row"><label for="raw">Nội dung</label>'+btn('photo','Nhập từ ảnh','','link')+btn('example','Dùng ví dụ','ClipboardPaste','link')+'</div><textarea id="raw" rows="6" maxlength="30000" placeholder="Nguyễn Văn Minh sinh năm 1990, vợ Trần Thị Lan sinh năm 1991. Địa chỉ số 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội."></textarea><div class="row editText"><small id="char"></small>'+btn('clear','Xóa','Trash2','muted')+'</div><div id="voiceChoices" class="ksBar" hidden></div><p class="voiceTip">Đọc tên, năm sinh rồi nói “nhà ở số…” hoặc “địa chỉ…”. Nói “hộ tiếp theo” để đổi hộ.</p>'+btn('parse','Tách thông tin','ScanText','btn primary')+'</div></section>'+
+ '<div class="captureText"><div class="row"><label for="raw">Nội dung</label>'+btn('photo','Nhập từ ảnh','','link')+btn('example','Dùng ví dụ','ClipboardPaste','link')+'</div><textarea id="raw" rows="6" maxlength="30000" placeholder="Nguyễn Văn Minh sinh năm 1990, vợ Trần Thị Lan sinh năm 1991. Địa chỉ số 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội."></textarea><div class="row editText"><small id="char"></small>'+btn('ai','Gợi ý AI','Sparkles','link aiButton')+btn('clear','Xóa','Trash2','muted')+'</div><div id="voiceChoices" class="ksBar" hidden></div><p class="voiceTip">Đọc tên, năm sinh rồi nói “nhà ở số…” hoặc “địa chỉ…”. Nói “hộ tiếp theo” để đổi hộ.</p>'+btn('parse','Tách thông tin','ScanText','btn primary')+'</div></section>'+
  '<div id="review">'+review()+'</div></div>'
 }
 function nextSteps(){
@@ -4037,7 +4037,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.3.0').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.4.0').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4136,7 +4136,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.3.0')
+ await script('xem.js?v=2.4.0')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4169,6 +4169,94 @@ function commit(compose=false){
  if(duplicate)return ask('Có hộ trùng thông tin','Đã có chủ hộ trùng họ tên, năm sinh và địa chỉ. Bạn vẫn muốn lưu bản riêng?',finish,'Vẫn lưu')
  finish()
 }
+// AI only receives the text displayed in the explicit send dialog.
+const suggestionURL='https://kinhso-goi-y.checkin-license-server.workers.dev/v1/reading'
+function offerAI(){
+ if(reco)return finishVoice(offerAI)
+ if(location.protocol==='file:'||!window.isSecureContext)return modal('Gợi ý AI','<p>Gợi ý AI có trên <a href="https://vaxb1910.github.io/kinh-so-web/" target="_blank" rel="noopener noreferrer">website Kính Sớ</a>. Bạn vẫn có thể tách thông tin trên máy này.</p>',btn('close','Đóng','','btn pale'))
+ const field=$('raw'),before=raw
+ if(!before.trim()){field.focus();return notify('Hãy đọc hoặc nhập một câu trước khi hỏi AI.')}
+ const partial=field.selectionEnd>field.selectionStart
+ const start=partial?field.selectionStart:0,end=partial?field.selectionEnd:before.length
+ const segment=before.slice(start,end),text=segment.trim().normalize('NFC')
+ if(text.length<3||!/\p{L}/u.test(text))return notify('Chọn một đoạn có họ tên để AI phân tích.')
+ if(text.length>1200||new TextEncoder().encode(text).length>2400){
+  return modal('Chọn đoạn ngắn hơn','<p>Bôi đen một đoạn trong ô Nội dung rồi bấm Gợi ý AI. Mỗi lượt tối đa 1.200 ký tự và 2.400 byte. Bạn vẫn có thể tách toàn bộ trên máy.</p>',btn('close','Quay lại','','btn pale')+btn('localParse','Tách trên máy','','btn primary'))
+ }
+ const original='<div class="aiSource">'+html(text)+'</div>'
+ const cancel=btn('close','Quay lại','','btn pale')
+ const local=btn('localParse','Tách trên máy','','btn pale')
+ const fail=message=>modal('Gợi ý AI','<p role="alert">'+html(message)+'</p><p>Nội dung gốc vẫn được giữ nguyên. Bạn có thể tách trên máy ngay.</p>',cancel+local)
+ if(!navigator.onLine)return fail('Cần kết nối mạng để dùng AI.')
+ modal('Gửi đoạn này cho AI?','<p>Cloudflare Workers AI sẽ nhận phần chữ bên dưới để gợi ý cách ghi. Hãy kiểm tra thông tin riêng tư trước khi gửi.</p>'+original+
+  '<p class="aiTip">Không gửi âm thanh hay sổ gia đình. Muốn gửi ít hơn, hãy quay lại và bôi đen một đoạn. Nút Tách thông tin vẫn xử lý trên máy.</p>',
+  cancel+'<button type="button" id="aiSend" class="btn primary">'+ic('Sparkles')+'Gửi cho AI</button>')
+ $('aiSend').onclick=async()=>{
+  const d=$('modal'),controller=new AbortController()
+  modal('Gợi ý AI','<p id="aiPending" role="status">Đang đọc câu và đối chiếu thông tin…</p>',btn('close','Dừng chờ','','btn pale'))
+  const pending=$('aiPending'),stop=()=>controller.abort()
+  d.addEventListener('close',stop,{once:true})
+  const timer=setTimeout(stop,30000)
+  const currentRequest=()=>d.open&&$('aiPending')===pending&&view==='entry'&&raw===before
+  try{
+   const response=await fetch(suggestionURL,{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({text}),signal:controller.signal})
+   const data=await response.json()
+   if(!currentRequest())return
+   if(!response.ok||typeof data.text!=='string'||!data.text.trim()||data.text.length>2200||!Array.isArray(data.checks)){
+    return fail(({slow:'Bạn đã gửi nhiều lần. Hãy thử lại sau một phút.',daily:'Đã hết lượt AI hôm nay. Lượt mới có từ 7 giờ sáng giờ Việt Nam.',unclear:'AI chưa phân tích được câu này. Hãy thử một đoạn ngắn hơn.'})[data.code]||'AI đang tạm ngưng. Hãy thử lại sau.')
+   }
+   const suggestion=data.text.trim().normalize('NFC')
+   const combine=value=>before.slice(0,start)+segment.match(/^\s*/)[0]+value+segment.match(/\s*$/)[0]+before.slice(end)
+   reviewAI(text,suggestion,data.checks,original,combine)
+  }catch{if(currentRequest())fail('Chưa nhận được phản hồi từ AI. Hãy thử lại sau.')}
+  finally{clearTimeout(timer);d.removeEventListener('close',stop)}
+ }
+}
+function reviewAI(source,suggestion,checks,original,combine){
+ const years=s=>numbers(s).match(/(?<!\d)(?:1[5-9]|20)\d{2}(?!\d)/g)||[]
+ const known=years(source)
+ const extra=candidate=>{
+  const left=known.slice()
+  return years(candidate).filter(y=>{
+   const i=left.indexOf(y)
+   if(i<0)return true
+   left.splice(i,1);return false
+  })
+ }
+ const warnings=checks.filter(x=>typeof x==='string').slice(0,3)
+ const added=extra(suggestion)
+ if(added.length)warnings.unshift('AI tự thêm năm '+added.join(', ')+'. Hãy sửa hoặc xóa năm này trước khi tách.')
+ const missing=known.filter(y=>!years(suggestion).includes(y))
+ if(missing.length)warnings.push('Kiểm tra lại năm có trong bản gốc nhưng thiếu ở gợi ý: '+missing.join(', ')+'.')
+ if(/con (?:trai|gái)/iu.test(suggestion)&&!/con (?:trai|gái)|bé (?:trai|gái)/iu.test(source))warnings.push('Kiểm tra cách gọi con trai hoặc con gái. Nếu chưa rõ, hãy ghi “Con”.')
+ const list=warnings.length?'<div class="aiChecks"><b>Cần đối chiếu</b><ul>'+warnings.map(x=>'<li>'+html(x)+'</li>').join('')+'</ul></div>':''
+ modal('Có phải ý bạn là…?','<div class="aiReview"><b>Bản gốc</b>'+original+
+  '<label for="aiDraft">Gợi ý của AI · Có thể sửa</label><textarea id="aiDraft" rows="5" maxlength="2200"></textarea>'+list+
+  '<p class="aiTip">AI có thể nhầm người hoặc bỏ sót chi tiết. Soát lại tên, quan hệ, năm sinh và địa chỉ. Tách xong bạn vẫn cần bấm Lưu hộ.</p>'+
+  (warnings.length?'<label class="aiVerify"><input id="aiVerify" type="checkbox">Tôi đã kiểm tra các điểm trên</label>':'')+
+  '<div role="alert" id="aiProblem"></div></div>',btn('close','Giữ bản gốc','','btn pale')+
+  '<button type="button" id="aiApply" class="btn primary">Dùng và tách</button>')
+ const field=$('aiDraft'),apply=$('aiApply'),verified=$('aiVerify')
+ field.value=suggestion
+ const refresh=()=>{
+  const value=field.value.trim()
+  const problem=!value?'Hãy nhập nội dung cần tách.':combine(value).length>30000?'Nội dung sau khi ghép vượt quá 30.000 ký tự.':
+   added.some(y=>extra(value).includes(y))?'Hãy bỏ năm do AI tự thêm. Bạn có thể điền năm đã xác minh trong hồ sơ.':''
+  $('aiProblem').textContent=problem
+  apply.disabled=!!problem||!!verified&&!verified.checked
+ }
+ field.oninput=refresh
+ if(verified)verified.onchange=refresh
+ refresh()
+ apply.onclick=()=>{
+  const value=combine(field.value.trim()).normalize('NFC')
+  try{parseBatch(value)}catch(e){$('aiProblem').textContent=e.message;return}
+  $('modal').close()
+  parseReading(value)
+ }
+}
+
 function clarifyReading(text,questions,acceptText=applyReading){
  const cards=questions.map(({start,end,phrase,prompt,choices},i)=>{
   const before=text.slice(Math.max(0,start-54),start).split('\n').pop()
@@ -4321,10 +4409,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.3.0')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.4.0')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.3.0'),script('decoder.js?v=2.3.0')])
+    await Promise.all([script('encoder.js?v=2.4.0'),script('decoder.js?v=2.4.0')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4539,7 +4627,8 @@ function guide(){
   ['Địa chỉ bị tách thành tên người','Đặt “nhà ở” hoặc “địa chỉ” ngay trước số nhà. Ví dụ “nhà ở số 7 ngách 12 trên 45, đường Hoa Sen, Hà Nội”. Kiểm tra lại cách ghi 12/45. Sau khi sửa Nội dung, bấm Tách thông tin lần nữa. Việc tách lại thay thế các ô đã sửa trong bản nháp.'],
   ['Tôi muốn nhập từng ô','Để trống Nội dung. Gõ tên chủ hộ ở Gia quyến, chọn Thêm thành viên rồi mở Địa chỉ. Các mục Gia tiên, Chính tiến, Tiến mã và Tụng kinh chỉ điền khi cần. Trong Hán Nôm, kiểm tra chữ gợi ý và bổ sung cả tên nếu có tiếng chưa tra được.'],
   ['Nhập nhiều hộ hoặc nhiều mẫu','Mỗi hộ cách nhau một dòng trống hoặc nói “hộ tiếp theo”. Tối đa 10 hộ mỗi lượt nhập. Trong Sổ gia đình, đánh dấu các hộ, bấm Chọn mẫu sớ, tích các mẫu rồi bấm Lập lô. Soát từng lô theo khổ giấy.'],
-  ['Khi web hỏi “Có phải ý bạn là…?”','Ví dụ, “sinh năm 06” cần xác nhận năm đầy đủ. Chọn một phương án cho từng đoạn, rồi bấm <b>Xác nhận và tách</b>. Nếu đều sai, chọn <b>Tự sửa đoạn này</b>. Web chỉ phân tích phần chữ trên thiết bị.'],
+  ['Khi web hỏi “Có phải ý bạn là…?”','Ví dụ, “sinh năm 06” cần xác nhận năm đầy đủ. Chọn một phương án cho từng đoạn, rồi bấm <b>Xác nhận và tách</b>. Nếu đều sai, chọn <b>Tự sửa đoạn này</b>. Nút Tách thông tin phân tích văn bản trên thiết bị.'],
+  ['Gợi ý AI có gửi dữ liệu đi không?','Chỉ khi bạn bấm <b>Gửi cho AI</b>, đoạn chữ đã xem trước mới được gửi tới Cloudflare Workers AI. Bạn có thể bôi đen một đoạn để gửi riêng. So sánh, sửa lại rồi chọn <b>Dùng và tách</b> hoặc <b>Giữ bản gốc</b>. AI cần mạng và có giới hạn lượt dùng trên website.'],
   ['Đọc từ ảnh và giọng nói','Chọn ảnh, khoanh vùng rồi bấm Đọc vùng đã chọn. Soát tên, dấu và năm sinh trước khi bấm Thêm vào nội dung. Chỉ chọn Mỗi dòng là một hộ riêng nếu các dòng thuộc các hộ khác nhau. Có thể nói “dấu phẩy” hoặc “xuống dòng”. Giọng nói có thể dùng mạng của nhà cung cấp trình duyệt.'],
   ['Ngày lễ, gia tiên và Excel','Trong Thông tin cúng, chọn ngày dương để đổi sang âm lịch hoặc điền ngày âm và kiểm tra tháng nhuận. Ví dụ “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990”. Để tải Excel, bấm vào ảnh mẫu rồi chọn Tải sổ Excel. Excel dùng từ điển riêng.'],
   ['Dùng chung với nhóm','Lưu hộ cá nhân trước. Vào Nhóm để tạo sổ hoặc tham gia bằng mã mời. Chủ sổ tạo đợt lễ. Người nhập chọn hộ gửi soát, người soát duyệt, bàn in nhận lô. Chỉ xác nhận đã in hoặc đã giao khi đã kiểm tra thực tế. Giữ kín mã cá nhân.'],
@@ -4688,6 +4777,8 @@ async function action(a,b){
   if(raw.trim()&&raw!==SAMPLE)ask('Dùng ví dụ?','Thay đoạn văn bản đang nhập bằng ví dụ hai hộ.',fill);else fill()
   break}
  case 'clear':if(reco)stopVoice();$('voiceChoices').hidden=true;remember();raw='';$('raw').value='';volumeUI();saveDraft();syncHistory();$('raw').focus();break
+ case 'ai':offerAI();break
+ case 'localParse':$('modal').close();parse();break
  case 'parse':parse();break
  case 'mic':if(!reco&&!retrieve('speechOK',false)&&window.isSecureContext&&(window.SpeechRecognition||window.webkitSpeechRecognition))ask('Nhận giọng nói tiếng Việt','Dịch vụ nhận dạng của trình duyệt có thể gửi âm thanh lên mạng. Bạn cũng có thể gõ hoặc dán nội dung.',()=>{persist('speechOK',true);voice()},'Bắt đầu nghe');else voice();break
 
@@ -5077,7 +5168,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.3.0",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.4.0",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
