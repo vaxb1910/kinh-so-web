@@ -314,6 +314,15 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
 .ksBar,.ksCheck{margin:12px 0}.ksBar label{font-size:14px}.ksBar input,.ksBar select{border:1px solid var(--line);padding:8px;border-radius:8px;background:white;color:inherit;max-width:100%}
 .ksTile{display:flex;flex-direction:column;min-width:0}.ksTile .printCard{width:100%;flex:1}.ksTools{justify-content:space-between;padding:6px;font-size:13px}
 .ksList>div{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.ksList small{color:var(--pigment-22)}
+#readingCheck{display:grid;gap:16px}
+#readingCheck fieldset{min-width:0;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px}
+#readingCheck legend{padding:0 5px;font-weight:600}
+#readingCheck p{margin:0 0 8px;overflow-wrap:anywhere}
+#readingCheck mark{background:#ffdfa3;color:#442c00;border-radius:3px}
+#readingCheck label{display:flex;gap:10px;align-items:center;min-height:46px;padding:8px 12px;border-radius:9px;border:1px solid var(--line);cursor:pointer;margin:7px 0;overflow-wrap:anywhere}
+#readingCheck label:has(:checked){background:var(--mint);border-color:var(--accent)}
+#readingCheck input{width:19px;height:19px;flex:none;margin:0;accent-color:var(--accent)}
+#readingCheck .link{min-height:42px}
 #voiceChoices[hidden]{display:none}
 #voiceChoices .link{white-space:normal;text-align:left;overflow-wrap:anywhere}
 .ksPhoto{background:var(--mint);text-align:center;border-radius:10px;overflow:hidden}

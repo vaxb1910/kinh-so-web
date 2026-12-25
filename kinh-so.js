@@ -2342,6 +2342,11 @@ function smallNumber(v){
  return n+(a.length?(digitsVN[a[0]]??Number(a[0])):0)
 }
 function numbers(s){
+ // Short readings only belong to a year when a birth cue introduces them.
+ s=s.replace(/(?<!\p{L})((?:sinh (?:vào )?năm|năm sinh|sinh|sn)\s*[:\-]?\s+)(?:hai (?:nghìn|ngàn)(?: không trăm)?|hai không)\s+(một|hai|ba|bốn|tư|năm|sáu|bảy|bẩy|tám|chín)(?!\p{L})(?!\s+(?:mươi|nghìn|ngàn|trăm|không|linh|lẻ|một|mốt|lăm|hai|ba|bốn|tư|năm|sáu|bảy|bẩy|tám|chín)(?!\p{L}))/giu,
+  (_,cue,u)=>cue+(2000+smallNumber(u)))
+ s=s.replace(/(?<!\p{L})((?:sinh (?:vào )?năm|năm sinh|sinh|sn)\s*[:\-]?\s+)(một chín|hai không)\s+((?:\p{L}+ mươi|mười)(?: (?:mốt|một|hai|ba|bốn|tư|lăm|năm|sáu|bảy|bẩy|tám|chín))?)(?!\p{L})/giu,
+  (m,cue,base,end)=>Number.isInteger(smallNumber(end))?cue+((/^hai/i.test(base)?2000:1900)+smallNumber(end)):m)
  const one=Object.keys(digitsVN).join('|')
  const unit='(?:'+one+'|[0-9])'
  const tens='(?:(?:'+unit+' +mươi|mười)(?: +'+unit+')?|(?:linh|lẻ) +'+unit+'|[0-9]{1,2})'
@@ -2383,18 +2388,37 @@ function normalizeNames(raw,households){
  return raw
 }
 
+// Convert numbers only after a house, alley or similar label. Leave street names alone.
+function spokenStreet(s){
+ const digit='(?:'+Object.keys(digitsVN).join('|')+')'
+ const tokens='(?:'+digit+'|mười|mươi|trăm)'
+ const label='số nhà|số|ngõ|ngách|hẻm|tổ dân phố|tổ|tầng'
+ const component=new RegExp('(?<!\\p{L})('+label+')\\s+('+tokens+'(?:\\s+'+tokens+'){0,5})(?!\\p{L})','giu')
+ const read=value=>{
+  const v=value.toLowerCase().split(/\s+/)
+  if(v.every(x=>x in digitsVN)&&!['linh','lẻ'].includes(v[0]))return v.map(x=>digitsVN[x]).join('')
+  let n=0
+  if(v[1]==='trăm'&&digitsVN[v[0]]>0){n=digitsVN[v[0]]*100;v.splice(0,2)}
+  const tail=smallNumber(v.join(' '))
+  return Number.isInteger(tail)&&tail>=0&&tail<100?String(n+tail):value
+ }
+ s=s.replace(component,(_,key,v)=>key+' '+read(v))
+ return s.replace(new RegExp('((?:'+label+')\\s+\\d+[a-z]?)\\s+(?:trên|gạch chéo|chia)\\s+('+tokens+'(?:\\s+'+tokens+'){0,5})(?!\\p{L})','giu'),
+  (m,start,v)=>/^\d+$/.test(read(v))?start+'/'+read(v):m)
+}
 function people(str){
- let arr=[],s=clean(str.replace(/\n/g,';')).replace(/(?:gia quyến|họ và tên|họ tên|thành viên|tên là)(?: số \d+)?\s*[:\-]?/gi,' ').replace(/(?<!\p{L})(?:sinh (?:vào )?năm|năm sinh|sinh ngày|ngày sinh|sinh|s\.?n\.?)\s*[:\-]?\s*(?=\d)/giu,' ').replace(/\s+năm\s+(?=\d{4})/g,' ')
+ let arr=[],s=clean(str.replace(/\n/g,';')).replace(/(?:gia quyến|họ và tên|họ tên|thành viên|tên là)(?: số \d+)?\s*[:\-]?/gi,' ').replace(/(?<!\p{L})(?:sinh (?:vào )?năm|năm sinh|sinh ngày|ngày sinh|sinh|s\.?n\.?|(?<!thị |văn )năm(?=\s+\d{4}))\s*[:\-]?\s*(?=\d)/giu,' ')
  s=s.replace(/(\d{4})\s*\)?\s*(?:,?\s*(?:giới tính\s*)?(nam|nữ))(?=$|[,.;\s])/gi,'$1 $2;').replace(/(\d{4})(?!\d)(?!\s+(?:nam|nữ);)/gi,'$1;')
  for(let part of s.split(/[;\n]+/)){
-  part=clean(part.replace(/\b\d{1,2}[\/.]\d{1,2}[\/.](?=\d{4})/g,'').replace(/[(),]/g,' ').replace(/^(?:và |gồm |tiếp theo |người (?:thứ |số )?\d+[:. ]+)+/i,''))
+  part=clean(part.replace(/\b\d{1,2}[\/.]\d{1,2}[\/.](?=\d{4})/g,'').replace(/[(),]/g,' '))
+  part=clean(part.replace(/^(?:(?:và|gồm|tiếp theo|sau đó|rồi đến|tiếp đến|còn|xin chào|dạ|vâng|ờ|ừ)[,.\s]+|người (?:thứ |số )?\d+[:. ]+)+/iu,'').replace(/^(?:tôi|mình)\s+(?:(?:tên|là)\s+)?/iu,''))
   if(!part)continue
   let year=part.match(/\b(?:1[6-9]|20)\d{2}\b/)?.[0]||''
   let g=part.match(/(?:giới tính\s*[: ]+\s*|\d{4}\s+)(nam|nữ)(?!\p{L})/iu)?.[1]
   part=clean(part.replace(/giới tính\s*[: ]+\s*(nam|nữ)/gi,'').replace(/\d{4}(?:\s+(?:nam|nữ))?/gi,''))
   if(!part)continue
   let role=Object.keys(roleNames).sort((a,b)=>b.length-a.length).find(k=>part.toLowerCase().startsWith(k+' ')||part.toLowerCase().startsWith(k+':'))
-  if(role)part=clean(part.slice(role.length)).replace(/^(?:tên là |là |tên )/i,'')
+  if(role)part=clean(part.slice(role.length)).replace(/^(?:(?:của )?(?:tôi|mình|tui|chúng tôi|nhà tôi|em|con|cháu)\s+)?(?:tên là |là |tên )?/iu,'')
   if(!part)continue
   let name=title(part),relation=roleNames[role]||'',gender=g?title(g):guess(name,relation)
   arr.push({role:relation,name,year,gender,guessed:!!gender&&!g})
@@ -2410,7 +2434,7 @@ function address(raw){
   .replace(/(^|[\s,;])(p|q|h|tp)\.\s*(?=[\p{L}\d])/giu,(_,sep,k)=>sep+({p:'phường ',q:'quận ',h:'huyện ',tp:'thành phố '})[k.toLowerCase()])
   .replace(/\bTP\s+/gi,'thành phố ')
  if(!s)return {}
- s=s.replace(/((?:số nhà|số|ngách|ngõ|hẻm)\s+\d+[a-z]?)\s+(?:trên|gạch chéo|chia)\s+(\d+[a-z]?)(?![\p{L}\d])/giu,'$1/$2')
+ s=spokenStreet(s).replace(/((?:số nhà|số|ngách|ngõ|hẻm)\s+\d+[a-z]?)\s+(?:trên|gạch chéo|chia)\s+(\d+[a-z]?)(?![\p{L}\d])/giu,'$1/$2')
  s=s.replace(/((?:[,\s]|^))(Hà Nội|Hồ Chí Minh|Đà Nẵng|Hải Phòng|Cần Thơ|Huế)$/i,(m,a,b,i,str)=>/(?:thành phố|tỉnh|phường|xã|đường|quận|huyện)\s*$/i.test(str.slice(0,i))?m:a+'thành phố '+b)
  let matches=[...s.matchAll(new RegExp('(?:^|[ ,;])('+streetLabels+')(?=[ :])','giu'))],x={detail:''},p=[]
  const first=clean(s.slice(0,matches.length?matches[0].index:s.length));if(first)p.push(first)
@@ -2445,7 +2469,7 @@ function deceased(s,ancestor){
  return x
 }
 // Infer a residential address only inside the household introduction, never inside notes or ceremony fields.
-const homeCue=/(?:^|[\s,;.:])(?:(?:cả nhà|gia đình|nhà|hiện|hiện đang|đang|cùng|sinh sống|sống)\s+ở(?:\s+tại)?|nhà tại|(?:sinh sống|sống)\s+tại|nhà(?=\s+số\s*\d)|(?:ở(?: tại)?|tại)(?=\s+(?:\d|số|ngõ|ngách|phố|đường|thôn|xóm|ấp|bản|xã|phường|quận|huyện|tỉnh|thành phố)))(?:\s*:\s*|\s+)/iu
+const homeCue=/(?:^|[\s,;.:])(?:(?:(?:cả nhà|gia đình|nhà)(?: tôi| mình)?|(?:chúng )?tôi|hiện|hiện đang|đang|cùng|sinh sống|sống)\s+ở(?:\s+tại)?|nhà tại|(?:sinh sống|sống)\s+tại|nhà(?=\s+số\s*(?:\d|không|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười))|(?:ở(?: tại)?|tại)(?=\s+(?:\d|số|ngõ|ngách|phố|đường|thôn|xóm|ấp|bản|xã|phường|quận|huyện|tỉnh|thành phố)))(?:\s*:\s*|\s+)/iu
 const streetStart=/^(?=(?:số(?: nhà)?\s*\d|(?:ngõ|ngách|đường|phố|phường|thôn|xóm|ấp|bản|xã|quận|huyện|tỉnh|thành phố)\s+[\p{L}\d]|\d+[a-z]?\s+(?:đường|phố|ngõ|ngách)\s))/iu
 function splitHome(intro){
  const cue=homeCue.exec(intro)
@@ -2454,6 +2478,8 @@ function splitHome(intro){
  const bare=/(?:\b(?:1[6-9]|20)\d{2}(?:[ \t]+(?:nam|nữ))?(?!\d)[\s.,;:-]+|[,;\n]\s*)/giu
  for(const match of intro.matchAll(bare)){
   const rest=intro.slice(match.index+match[0].length)
+  // A surname such as Đường can start the next person, even without a role.
+  if(/^(?:đường|phố|bản|tổ|khu|xã|ấp|thôn|huyện|tỉnh)\s+(?:[\p{L}-]+\s+){1,6}(?:(?:sinh (?:vào )?năm|năm sinh|sn|sinh(?: ngày)?)\s*[:\-]?\s*)?(?:\d{1,2}[/.]\d{1,2}[/.])?(?:19|20|1[6-8])\d{2}(?!\d)/iu.test(rest))continue
   if(streetStart.test(rest))return [intro.slice(0,match.index+match[0].length),rest]
  }
  return [intro,'']
@@ -2483,6 +2509,41 @@ function parseOne(raw){
  }
  if(!h.addresses.length)h.addresses=[{}]
  return h
+}
+// Suggest edits to the source, never guess the century or silently apply a choice.
+function readingQuestions(text){
+ const questions=[]
+ const add=(start,phrase,prompt,choices)=>questions.push({start,end:start+phrase.length,phrase,prompt,choices})
+ const short=/(?<!\p{L})(?:sinh (?:vào )?năm|năm sinh|s\.?n\.?)\s*[:\-]?\s*(\d{2}|(?:hai|ba|bốn|năm|sáu|bảy|bẩy|tám|chín) mươi(?: (?:mốt|một|hai|ba|bốn|tư|lăm|năm|sáu|bảy|bẩy|tám|chín))?|(?:không|mười|hai|ba|bốn|năm|sáu|bảy|bẩy|tám|chín) (?:một|hai|ba|bốn|tư|lăm|năm|sáu|bảy|bẩy|tám|chín|không))(?![\p{L}\d/]|[.-]\d)(?!\s+(?:mươi|trăm|nghìn|ngàn|một|mốt|lăm|hai|ba|bốn|tư|năm|sáu|bảy|bẩy|tám|chín|không|linh|lẻ)(?!\p{L}))/giu
+ const family=text.split(/(\n\s*\n+)/u)
+ let offset=0
+ for(const block of family){
+  const intro=block.split(/(?:địa chỉ|nhà ở|nơi ở|trú tại|ngụ tại|ghi chú|gia tiên|chính tiến|ngày cúng|cúng tại|nơi cúng|giờ cúng)/iu,1)[0]
+  const correction=/(?<!\p{L})(?:sinh (?:vào )?năm|năm sinh|sn)\s*[:\-]?\s*((19\d{2}|20\d{2})[,.\s]+(?:hay(?: là)?|hoặc|(?:à[,\s]+)?nhầm|ý (?:tôi|mình) là|à không|không phải|đúng ra là)[,.\s]+(?:là )?(?:sinh năm )?(19\d{2}|20\d{2}))(?!\d)/giu
+  for(const m of intro.matchAll(correction)){
+   const choices=[...new Set([m[2],m[3]])].map(y=>[y,y])
+   add(offset+m.index+m[0].length-m[1].length,m[1],'Bạn muốn giữ năm sinh nào?',choices)
+  }
+  for(const m of intro.matchAll(short)){
+   if(numbers(m[0])!==m[0])continue
+   const v=m[1].toLowerCase(),parts=v.split(' ')
+   const yy=parts.length===2&&parts.every(x=>x in digitsVN)?digitsVN[parts[0]]*10+digitsVN[parts[1]]:smallNumber(v)
+   if(!Number.isInteger(yy))continue
+   const choices=[2000+yy,1900+yy].filter(y=>y<=currentYear()).map(y=>[String(y),String(y)])
+   add(offset+m.index+m[0].length-m[1].length,m[1],'Bạn muốn ghi năm sinh nào?',choices)
+  }
+  const street=/(?:\b(?:19|20)\d{2}[\s,.;:-]+)(đường\s+(?:[\p{L}-]+\s+){1,3}[\p{L}-]+)(?=\s*(?:$|[,.;\n]))/giu
+  for(const m of intro.matchAll(street)){
+   const v=m[1]
+   // Do not turn following people into part of a proposed address.
+   if(/(?:sinh năm|năm sinh|\b(?:19|20)\d{2}\b)/iu.test(intro.slice(m.index+m[0].length)))continue
+   if(/\s(?:tại|ở|xã|quận|phường|huyện|thành phố|tỉnh|ngõ|số|sinh|năm|vợ|chồng|con)\s/iu.test(v+' '))continue
+   add(offset+m.index+m[0].length-v.length,v,'Đây là tên người hay tên đường?',[
+    ['Thành viên · '+title(v),'thành viên '+title(v)],['Địa chỉ · '+clean(v),'địa chỉ '+clean(v)]])
+  }
+  offset+=block.length
+ }
+ return questions.sort((a,b)=>a.start-b.start)
 }
 function parseBatch(text){
  const s=text.normalize('NFC').replace(/\r/g,'').trim().replace(/\n\s*\n+(?=\s*(?:nhà ở|địa chỉ|nơi ở|nhà số|thường trú tại|cư trú tại)\s*[:\s])/giu,'\n')
@@ -3765,7 +3826,7 @@ function needsParse(){return !!raw.trim()&&raw!==parsedText}
 function saveDraft(){persist(draftKey,{batch,raw,editing,dirty:editorDirty,parsed:!needsParse()})}
 function snap(){return JSON.stringify({batch,active,editing,raw,parsedText})}
 function remember(){undo.push(snap());if(undo.length>25)undo.shift();redo=[]}
-function restore(from,to){if(!from.length)return;to.push(snap());({batch,active,editing,raw,parsedText}=JSON.parse(from.pop()));editorDirty=true;saveDraft();render()}
+function restore(from,to){if(!from.length)return;if(reco)stopVoice();to.push(snap());({batch,active,editing,raw,parsedText}=JSON.parse(from.pop()));editorDirty=true;saveDraft();render()}
 let timer
 function notify(t){clearTimeout(timer);$('toast').textContent=t;$('toast').classList.add('show');timer=setTimeout(()=>$('toast').classList.remove('show'),4600)}
 function modal(title,body,foot='',wide=false){
@@ -3808,8 +3869,9 @@ function volumeUI(){
  if(!$('mic'))return
  $('mic').setAttribute('aria-pressed',String(!!reco))
  $('mic').classList.toggle('listening',!!reco)
- $('mic').querySelector('b').textContent=reco?'Dừng nghe':'Nhấn để đọc'
- $('mic').querySelector('small').textContent=reco?'Đang nghe tiếng Việt…':'Đọc tên, năm sinh và địa chỉ'
+ $('mic').disabled=!!reco?.stopping
+ $('mic').querySelector('b').textContent=reco?.stopping?'Đang nhận câu cuối…':reco?'Dừng nghe':'Nhấn để đọc'
+ $('mic').querySelector('small').textContent=reco?.stopping?'Bạn có thể sửa trực tiếp trong ô Nội dung.':reco?'Đang nghe tiếng Việt…':'Đọc tên, năm sinh và địa chỉ'
  $('mic').querySelector('.micIcon').innerHTML=ic(reco?'Square':'Mic',34)
  updateNext();$('char').textContent=raw.length.toLocaleString('vi-VN')+' / 30.000'
 }
@@ -3975,7 +4037,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.2.8').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.3.0').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4074,7 +4136,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.2.8')
+ await script('xem.js?v=2.3.0')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4083,8 +4145,8 @@ async function preview(n){
 }
 function keyOf(h){let p=h.members[0];return fold((p?.name||'')+' '+(p?.year||'')+' '+addrText(h.addresses[0]))}
 function commit(compose=false){
+ if(reco)return finishVoice(parse)
  if(needsParse())return parse()
- if(reco)stopVoice()
  const keep=batch.filter(h=>h.checked)
  if(!keep.length)return notify('Chọn ít nhất một hộ.')
  const invalid=firstDateIssue()
@@ -4107,11 +4169,53 @@ function commit(compose=false){
  if(duplicate)return ask('Có hộ trùng thông tin','Đã có chủ hộ trùng họ tên, năm sinh và địa chỉ. Bạn vẫn muốn lưu bản riêng?',finish,'Vẫn lưu')
  finish()
 }
+function clarifyReading(text,questions,acceptText=applyReading){
+ const cards=questions.map(({start,end,phrase,prompt,choices},i)=>{
+  const before=text.slice(Math.max(0,start-54),start).split('\n').pop()
+  return '<fieldset><legend>'+html(prompt)+'</legend><p>'+html(before)+'<mark>'+html(phrase)+'</mark>'+html(text.slice(end,end+18).split('\n')[0])+'</p>'+
+   choices.map(([label],j)=>'<label><input type="radio" name="q'+i+'" value="'+j+'"><span>'+html(label)+'</span></label>').join('')+
+   '<button type="button" class="link" data-revise="'+i+'">Tự sửa đoạn này</button></fieldset>'
+ }).join('')
+ modal('Có phải ý bạn là…?','<div id="readingCheck"><p>Chọn cách hiểu đúng cho từng đoạn được tô màu.</p>'+cards+'</div>',
+  btn('close','Quay lại','','btn pale')+'<button type="button" class="btn primary" id="acceptReading" disabled>Xác nhận và tách</button>')
+ const box=$('readingCheck'),accept=$('acceptReading')
+ box.onchange=()=>{accept.disabled=box.querySelectorAll('input:checked').length!==questions.length}
+ for(const b of box.querySelectorAll('[data-revise]'))b.onclick=()=>{
+  const q=questions[+b.dataset.revise]
+  if(text!==raw){
+   remember();raw=text;$('raw').value=raw;$('voiceChoices').hidden=true;volumeUI();saveDraft();syncHistory()
+  }
+  $('modal').close();$('raw').focus();$('raw').setSelectionRange(q.start,q.end)
+ }
+ accept.onclick=()=>{
+  let corrected=text
+  for(let i=questions.length-1;i>=0;i--){
+   const q=questions[i],choice=box.querySelector('input[name="q'+i+'"]:checked')
+   if(!choice)return
+   corrected=corrected.slice(0,q.start)+q.choices[+choice.value][1]+corrected.slice(q.end)
+  }
+  $('modal').close()
+  try{acceptText(corrected)}catch(e){notify(e.message)}
+ }
+}
 function parse(){
- if(reco)stopVoice()
- let next=parseBatch(raw)
+ if(reco)return finishVoice(parse)
+ const area=$('voiceChoices')
+ const review=area?.review
+ if(review&&!area.hidden&&review.raw===raw){
+  return clarifyReading(raw,[review.question],corrected=>parseReading(corrected.normalize('NFC')))
+ }
+ parseReading(raw.normalize('NFC'))
+}
+function parseReading(text){
+ const questions=readingQuestions(text)
+ if(questions.length)return clarifyReading(text,questions)
+ applyReading(text)
+}
+function applyReading(text){
+ const next=parseBatch(text)
  const use=()=>{remember()
- raw=normalizeNames(raw,next);parsedText=raw
+ raw=normalizeNames(text,next);parsedText=raw;$('voiceChoices').hidden=true
  $('raw').value=raw;volumeUI()
  batch=next;editing='';active=0;tab='members';editorDirty=true;saveDraft()
  const invalid=firstDateIssue()
@@ -4120,9 +4224,28 @@ function parse(){
  if(editorDirty||editing)ask('Tách lại thông tin?','Thao tác này thay thế phần đang chỉnh sửa và tạo hộ mới. Các hộ đã lưu vẫn được giữ nguyên.',use,'Tách lại')
  else use()
 }
+// A deliberate stop still needs the browser's final result. Editing cancels the pending callback.
+function finishVoice(after){
+ const r=reco
+ if(!r)return
+ if(after)r.after=after
+ if(r.stopping)return
+ r.stopping=true;volumeUI()
+ r.fallback=setTimeout(()=>endVoice(r,true),2500)
+ try{r.stop()}catch{endVoice(r,true)}
+}
+function endVoice(r,timeout=false){
+ if(reco!==r)return
+ clearTimeout(r.fallback)
+ reco=null;r.onresult=null;volumeUI();saveDraft()
+ if(timeout)try{r.abort()}catch{}
+ if(timeout||r.unfinished)return notify('Chưa nhận đủ câu cuối. Hãy soát ô Nội dung rồi bấm Tách thông tin.')
+ if(r.after){try{r.after()}catch(e){notify(e.message)}}
+ else notify('Đã dừng nghe. Kiểm tra lại nội dung vừa đọc.')
+}
 function stopVoice(){
- const r=reco;if(!r)return;reco=null;r.onresult=null
- try{r.stop()}catch{}
+ const r=reco;if(!r)return;reco=null;r.onresult=null;clearTimeout(r.fallback)
+ try{r.abort?r.abort():r.stop()}catch{}
  volumeUI();saveDraft()
 }
 function keyboardHelp(msg){
@@ -4198,10 +4321,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.2.8')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.3.0')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.2.8'),script('decoder.js?v=2.2.8')])
+    await Promise.all([script('encoder.js?v=2.3.0'),script('decoder.js?v=2.3.0')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4325,7 +4448,7 @@ function dictated(text,final=true){
  try{return normalizeNames(converted,parseBatch(converted))}catch{return converted}
 }
 function voice(){
- if(reco){stopVoice();return}
+ if(reco)return finishVoice()
  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
  if(!Recognition||!window.isSecureContext)return keyboardHelp('Trình duyệt hoặc kết nối hiện tại không cho dùng mic trực tiếp.')
  remember();syncHistory();$('voiceChoices').hidden=true
@@ -4334,14 +4457,25 @@ function voice(){
  r.onresult=e=>{if(reco!==r)return
   const chunks=Array.from(e.results,s=>s[0].transcript.trim())
   const latest=e.results[e.results.length-1]
-  if(!latest)return
+  if(!latest||!latest.length)return
+  r.unfinished=!latest.isFinal
   const choices=Array.from(latest,a=>a.transcript.trim())
   const phrase=v=>prefix+dictated([...chunks.slice(0,-1),v].join(' '),latest.isFinal)
   raw=phrase(choices[0]).slice(0,30000);$('raw').value=raw;volumeUI();saveDraft()
   const area=$('voiceChoices')
   area.hidden=!(latest.isFinal&&(choices.length>1||latest[0].confidence>0&&latest[0].confidence<.8))
   const disputed=new Set(choices.map(c=>(numbers(c).match(/\d{4}/g)||[]).join(','))).size>1
-  area.textContent=area.hidden?'':disputed?'Các phương án khác năm. Chọn câu đúng.':'Soát lại câu vừa đọc'
+  area.review=null
+  if(!area.hidden&&choices.length>1&&(disputed||latest[0].confidence<.8)){
+   const variants=new Map(choices.map(v=>[phrase(v).slice(0,30000),dictated(v)]))
+   const last=raw.endsWith(dictated(choices[0]))?raw.length-dictated(choices[0]).length:prefix.length
+   const start=[...variants.keys()].every(v=>v.startsWith(raw.slice(0,last)))?last:prefix.length
+   if(variants.size>1)area.review={raw,question:{
+    start,end:raw.length,phrase:raw.slice(start),prompt:'Mic nghe được nhiều cách. Bạn chọn câu nào?',
+    choices:Array.from(variants,([value,label])=>[label,value.slice(start)])
+   }}
+  }
+  area.textContent=area.hidden?'':disputed?'Có phải bạn muốn nói năm khác? Chọn câu đúng.':choices.length>1?'Có phải ý bạn là…? Chọn câu đúng.':'Mic nghe chưa rõ. Hãy kiểm tra câu này.'
   if(!area.hidden)for(const v of choices){
    const button=document.createElement('button')
    button.type='button';button.className='link';button.textContent=dictated(v)
@@ -4354,7 +4488,7 @@ function voice(){
   if(e.error==='not-allowed'||e.error==='service-not-allowed')keyboardHelp('Trình duyệt chưa cho phép dùng mic. Kiểm tra quyền mic hoặc dùng bàn phím.')
   else keyboardHelp(e.error==='no-speech'?'Chưa nghe thấy giọng nói. Hãy thử lại.':'Chưa kết nối được dịch vụ nhận dạng tiếng Việt. Nội dung đã nhập được giữ lại.')
  }
- r.onend=()=>{if(reco!==r)return;reco=null;volumeUI();saveDraft();notify('Đã dừng nghe. Kiểm tra lại nội dung vừa đọc.')}
+ r.onend=()=>endVoice(r)
  try{reco=r;r.start();volumeUI()}catch{reco=null;volumeUI();keyboardHelp('Không khởi động được mic.')}
 }
 function importList(rows,extra={}){
@@ -4405,6 +4539,7 @@ function guide(){
   ['Địa chỉ bị tách thành tên người','Đặt “nhà ở” hoặc “địa chỉ” ngay trước số nhà. Ví dụ “nhà ở số 7 ngách 12 trên 45, đường Hoa Sen, Hà Nội”. Kiểm tra lại cách ghi 12/45. Sau khi sửa Nội dung, bấm Tách thông tin lần nữa. Việc tách lại thay thế các ô đã sửa trong bản nháp.'],
   ['Tôi muốn nhập từng ô','Để trống Nội dung. Gõ tên chủ hộ ở Gia quyến, chọn Thêm thành viên rồi mở Địa chỉ. Các mục Gia tiên, Chính tiến, Tiến mã và Tụng kinh chỉ điền khi cần. Trong Hán Nôm, kiểm tra chữ gợi ý và bổ sung cả tên nếu có tiếng chưa tra được.'],
   ['Nhập nhiều hộ hoặc nhiều mẫu','Mỗi hộ cách nhau một dòng trống hoặc nói “hộ tiếp theo”. Tối đa 10 hộ mỗi lượt nhập. Trong Sổ gia đình, đánh dấu các hộ, bấm Chọn mẫu sớ, tích các mẫu rồi bấm Lập lô. Soát từng lô theo khổ giấy.'],
+  ['Khi web hỏi “Có phải ý bạn là…?”','Ví dụ, “sinh năm 06” cần xác nhận năm đầy đủ. Chọn một phương án cho từng đoạn, rồi bấm <b>Xác nhận và tách</b>. Nếu đều sai, chọn <b>Tự sửa đoạn này</b>. Web chỉ phân tích phần chữ trên thiết bị.'],
   ['Đọc từ ảnh và giọng nói','Chọn ảnh, khoanh vùng rồi bấm Đọc vùng đã chọn. Soát tên, dấu và năm sinh trước khi bấm Thêm vào nội dung. Chỉ chọn Mỗi dòng là một hộ riêng nếu các dòng thuộc các hộ khác nhau. Có thể nói “dấu phẩy” hoặc “xuống dòng”. Giọng nói có thể dùng mạng của nhà cung cấp trình duyệt.'],
   ['Ngày lễ, gia tiên và Excel','Trong Thông tin cúng, chọn ngày dương để đổi sang âm lịch hoặc điền ngày âm và kiểm tra tháng nhuận. Ví dụ “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990”. Để tải Excel, bấm vào ảnh mẫu rồi chọn Tải sổ Excel. Excel dùng từ điển riêng.'],
   ['Dùng chung với nhóm','Lưu hộ cá nhân trước. Vào Nhóm để tạo sổ hoặc tham gia bằng mã mời. Chủ sổ tạo đợt lễ. Người nhập chọn hộ gửi soát, người soát duyệt, bàn in nhận lô. Chỉ xác nhận đã in hoặc đã giao khi đã kiểm tra thực tế. Giữ kín mã cá nhân.'],
@@ -4548,11 +4683,11 @@ async function action(a,b){
   if(editorDirty||raw.trim()||editing)ask('Mở hồ sơ khác?','Nội dung nháp chưa lưu sẽ được thay thế.',edit);else edit()
   break}
  case 'example':{
-  let fill=()=>{remember();raw=SAMPLE;$('raw').value=raw;saveDraft();syncHistory();volumeUI()}
+  let fill=()=>{remember();$('voiceChoices').hidden=true;raw=SAMPLE;$('raw').value=raw;saveDraft();syncHistory();volumeUI()}
   if(reco)stopVoice()
   if(raw.trim()&&raw!==SAMPLE)ask('Dùng ví dụ?','Thay đoạn văn bản đang nhập bằng ví dụ hai hộ.',fill);else fill()
   break}
- case 'clear':if(reco)stopVoice();remember();raw='';$('raw').value='';volumeUI();saveDraft();syncHistory();$('raw').focus();break
+ case 'clear':if(reco)stopVoice();$('voiceChoices').hidden=true;remember();raw='';$('raw').value='';volumeUI();saveDraft();syncHistory();$('raw').focus();break
  case 'parse':parse();break
  case 'mic':if(!reco&&!retrieve('speechOK',false)&&window.isSecureContext&&(window.SpeechRecognition||window.webkitSpeechRecognition))ask('Nhận giọng nói tiếng Việt','Dịch vụ nhận dạng của trình duyệt có thể gửi âm thanh lên mạng. Bạn cũng có thể gõ hoặc dán nội dung.',()=>{persist('speechOK',true);voice()},'Bắt đầu nghe');else voice();break
 
@@ -4942,7 +5077,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.2.8",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.3.0",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
