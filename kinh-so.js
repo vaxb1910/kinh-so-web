@@ -2551,8 +2551,17 @@ function readingQuestions(text){
  }
  return questions.sort((a,b)=>a.start-b.start)
 }
+// Speech engines sometimes return "hội" for the household command.
+// Match the whole phrase only, not nouns such as "lễ hội" in the notes.
+function householdBreaks(text){
+ return text.normalize('NFC').replace(/(?<![\p{L}\p{M}\d])(hộ|hội)\s+tiếp\s+theo(?![\p{L}\p{M}\d])(?:[ \t]+là(?!\p{L}))?[ \t]*[,:;.!?…–-]?[ \t]*/giu,
+  (match,word,offset,source)=>{
+   if(/^hội$/iu.test(word)&&/(?:^|[^\p{L}])(?:lễ|đại|xã|cơ|pháp|hiệp|quốc|ngày|dự|ghi chú)[ \t]+$/iu.test(source.slice(Math.max(0,offset-32),offset)))return match
+   return '\n\n'
+  }).replace(/[ \t]+\n\n/g,'\n\n')
+}
 function parseBatch(text){
- const s=text.normalize('NFC').replace(/\r/g,'').trim().replace(/\n\s*\n+(?=\s*(?:nhà ở|địa chỉ|nơi ở|nhà số|thường trú tại|cư trú tại)\s*[:\s])/giu,'\n')
+ const s=householdBreaks(text).replace(/\r/g,'').trim().replace(/\n\s*\n+(?=\s*(?:nhà ở|địa chỉ|nơi ở|nhà số|thường trú tại|cư trú tại)\s*[:\s])/giu,'\n')
  const parts=s.replace(/(?:^|[,. ;\n])(?:hộ(?: gia đình)?|gia đình)\s*(?:số |thứ )?(?:\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)(?!\p{L})\s*[:.,\-]?/giu,'\n\n').split(/\n\s*\n+/).map(v=>v.trim()).filter(Boolean)
  if(parts.length>10)throw Error('Tối đa 10 hộ một lần. Vui lòng chia nội dung thành nhiều lượt.')
  if(!parts.length)throw Error('Hãy nhập ít nhất một họ tên.')
@@ -4049,7 +4058,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.4.2').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.4.3').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4148,7 +4157,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.4.2')
+ await script('xem.js?v=2.4.3')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4308,7 +4317,7 @@ function parse(){
  parseReading(raw.normalize('NFC'))
 }
 function parseReading(text){
- text=normalizeBirthShortcut(text)
+ text=normalizeBirthShortcut(householdBreaks(text))
  const questions=readingQuestions(text)
  if(questions.length)return clarifyReading(text,questions)
  applyReading(text)
@@ -4422,10 +4431,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.4.2')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.4.3')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.4.2'),script('decoder.js?v=2.4.2')])
+    await Promise.all([script('encoder.js?v=2.4.3'),script('decoder.js?v=2.4.3')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4542,8 +4551,9 @@ function photoLines(canvas,box,mode){
  })
 }
 
-function dictated(text,final=true){
- const words=text.normalize('NFC').replace(/\s*(?:hộ tiếp theo|sang hộ mới|chuyển hộ|hết hộ|cách một dòng)\s*/gi,'\n\n').replace(/[ \t]*(?:xuống dòng|sang dòng mới)[ \t]*/gi,'\n').replace(/[ \t]*dấu phẩy[ \t]*/gi,', ').replace(/[ \t]*chấm phẩy[ \t]*/gi,'; ').replace(/[ \t]*dấu hai chấm[ \t]*/gi,': ').replace(/^\s+/,'')
+function dictated(text,final=true,continuing=false){
+ let words=householdBreaks(text).replace(/\s*(?:sang hộ mới|chuyển hộ|hết hộ|cách một dòng)\s*/gi,'\n\n').replace(/[ \t]*(?:xuống dòng|sang dòng mới)[ \t]*/gi,'\n').replace(/[ \t]*dấu phẩy[ \t]*/gi,', ').replace(/[ \t]*chấm phẩy[ \t]*/gi,'; ').replace(/[ \t]*dấu hai chấm[ \t]*/gi,': ')
+ if(!continuing)words=words.trimStart()
  if(!final)return words
  const converted=numbers(words)
  try{return normalizeNames(converted,parseBatch(converted))}catch{return converted}
@@ -4553,19 +4563,22 @@ function voice(){
  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
  if(!Recognition||!window.isSecureContext)return keyboardHelp('Trình duyệt hoặc kết nối hiện tại không cho dùng mic trực tiếp.')
  remember();syncHistory();$('voiceChoices').hidden=true
- let r=new Recognition(),before=raw.trim(),prefix=before?before+' ':''
+ const r=new Recognition(),before=raw.trim(),prefix=before?before+(/\n[ \t]*\n[ \t]*$/.test(raw)?'\n\n':' '):''
  r.lang='vi-VN';r.interimResults=true;r.continuous=true;r.maxAlternatives=3
  r.onresult=e=>{if(reco!==r)return
   const chunks=Array.from(e.results,s=>s[0].transcript.trim())
   const latest=e.results[e.results.length-1]
   if(!latest||!latest.length)return
   r.unfinished=!latest.isFinal
-  const phrase=v=>(prefix+dictated([...chunks.slice(0,-1),v].join(' '),latest.isFinal)).slice(0,30000)
+  const phrase=v=>{
+   const segment=dictated([...chunks.slice(0,-1),v].join(' '),latest.isFinal,!!before)
+   return ((segment.startsWith('\n\n')?before:prefix)+segment).slice(0,30000)
+  }
   const variants=new Map()
   // Compare fully normalized sentences while keeping different Vietnamese tones distinct.
   for(const alt of Array.from(latest)){
    const v=alt.transcript.trim(),value=phrase(v)
-   const key=value.toLowerCase().replace(/\s+/g,' ').trim()
+   const key=value.toLowerCase().replace(/[ \t]+/g,' ').trimStart()
    if(!variants.has(key))variants.set(key,{value,label:latest.isFinal?dictated(v):v})
   }
   const choices=Array.from(variants.values())
@@ -4577,16 +4590,16 @@ function voice(){
    const disputed=new Set(choices.map(c=>(c.value.match(/\d{4}/g)||[]).join(','))).size>1
    // A year may straddle two speech segments. Show more context if the last segment changed.
    const last=raw.length-choices[0].label.length
-   const start=last>=prefix.length&&choices.every(c=>raw.slice(0,last)+c.label===c.value)?last:prefix.length
+   const start=last>=prefix.length&&choices.every(c=>raw.slice(0,last)+c.label===c.value)?last:before.length
    const options=choices.map(c=>c.value.slice(start))
    if(choices.length>1&&(disputed||latest[0].confidence<.8))area.review={raw,question:{
     start,end:raw.length,phrase:raw.slice(start),prompt:'Mic nghe được nhiều cách. Bạn chọn câu nào?',
-    choices:options.map(v=>[v,v])
+    choices:options.map(v=>[v.trim()||'Chuyển sang hộ mới',v])
    }}
    area.textContent=disputed?'Có phải bạn muốn nói năm khác? Chọn câu đúng.':choices.length>1?'Có phải ý bạn là…? Chọn câu đúng.':'Mic nghe chưa rõ. Hãy kiểm tra câu này.'
    for(const [i,choice] of choices.entries()){
     const button=document.createElement('button')
-    button.type='button';button.className='link';button.textContent=options[i]
+    button.type='button';button.className='link';button.textContent=options[i].trim()||'Chuyển sang hộ mới'
     button.onclick=()=>{stopVoice();remember();raw=choice.value;$('raw').value=raw;area.hidden=true;saveDraft();volumeUI();syncHistory()}
     area.append(button)
    }
@@ -5214,7 +5227,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.4.2",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.4.3",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 // Shared by the installed web app and the separate update page.
 const UpdateSafety=(()=>{
  const key='kinhso.export.v1'

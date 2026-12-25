@@ -1,4 +1,4 @@
-# Kính Sớ 2.4.2
+# Kính Sớ 2.4.3
 
 Cập nhật không xóa sổ hay bản nháp. Chọn **Tải bản sao lưu** rồi kiểm tra tệp trong thư mục tải xuống. Khi cần khôi phục, chọn **Dữ liệu → Nhập hộ từ tệp** và đánh dấu **Khôi phục bản nháp** khi ô nhập đang trống. Bản sao cá nhân không chứa sổ nhóm.
 
