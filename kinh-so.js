@@ -1,3 +1,191 @@
+'use strict'
+// Web-only microphone modes. No automatic fallback from local processing to a network service.
+window.KSMic=(()=>{
+ const modes={browser:'Mic thường',cloud:'Trực tuyến',local:'Ngoại tuyến'}
+ let mode='browser',downloading=false,knownReady=false
+ function controls(){
+  return '<div class="micModes" role="group" aria-label="Chế độ micro">'+Object.entries(modes).map(([key,label])=>
+   '<button type="button" data-act="micMode:'+key+'" aria-pressed="'+(key===mode)+'">'+label+'</button>').join('')+'</div>'
+ }
+ function sync(){
+  if(!$('mic'))return
+  for(const b of document.querySelectorAll('.micModes button')){
+   b.disabled=!!reco;b.setAttribute('aria-pressed',String(b.dataset.act==='micMode:'+mode))
+  }
+  if(mode==='browser')return
+  const r=reco
+  $('mic').disabled=false
+  $('mic').querySelector('b').textContent=r?.starting?'Hủy mở mic':r?.stopping?'Hủy xử lý':r?'Dừng ghi':'Nhấn để đọc'
+  $('mic').querySelector('small').textContent=r?.starting?'Đang mở micro…':r?.stopping?r.status||'Đang nhận giọng…':r?
+   'Đang ghi · '+Math.min(30,Math.floor((Date.now()-r.began)/1000))+' / 30 giây':
+   mode==='cloud'?'Whisper · Hỏi trước khi gửi':downloading?'Đang tải PhoWhisper…':'PhoWhisper · Xử lý trên máy'
+ }
+ const back=()=>btn('close','Quay lại','','btn pale')
+ function packDialog(){
+  if(downloading)return modal('Đang tải PhoWhisper','<p id="ksDownload" role="status">Giữ trang mở trong khi tải gói mic.</p>',back())
+  modal('Mic ngoại tuyến','<p>PhoWhisper Small nhận tiếng Việt ngay trên thiết bị. Âm thanh không được gửi đi.</p><p>Tải một lần khoảng <b>320 MB</b> từ website và Hugging Face. Nên dùng Wi-Fi. Máy cần đủ bộ nhớ để chạy mô hình. Có thể gỡ gói trong Cài đặt và ngoại tuyến.</p>',
+   back()+btn('downloadVoice','Tải gói mic','Download','btn primary'))
+ }
+ async function install(){
+  if(downloading)return
+  downloading=true;sync();packDialog()
+  const progress=$('ksDownload')
+  try{
+   knownReady=await window.KSOffline.voicePack('save')
+   if(!knownReady)throw Error()
+   if(progress.isConnected&&$('modal').open)$('modal').close()
+   notify('Đã tải gói mic. Chọn Ngoại tuyến và nhấn để đọc.')
+  }catch{
+   if(progress.isConnected&&$('modal').open)modal('Chưa tải xong gói mic','<p>Kiểm tra dung lượng và kết nối rồi tải tiếp. Bạn vẫn dùng được mic thường.</p>',back()+btn('downloadVoice','Tải tiếp','','btn primary'))
+   else notify('Chưa tải xong gói mic. Hãy kiểm tra dung lượng và mạng.')
+  }finally{downloading=false;sync()}
+ }
+ async function select(key){
+  if(reco||!Object.hasOwn(modes,key))return
+  mode=key;volumeUI()
+  if(mode==='local'){
+   knownReady=await window.KSOffline.voicePack().catch(()=>false)
+   if(mode===key&&!knownReady&&!reco&&view==='entry'&&!$('modal').open)packDialog()
+  }
+ }
+ function wav(samples){
+  const bytes=new Uint8Array(44+samples.length*2),v=new DataView(bytes.buffer)
+  const text=(i,s)=>bytes.set(new TextEncoder().encode(s),i)
+  const u32=(i,n)=>v.setUint32(i,n,true),u16=(i,n)=>v.setUint16(i,n,true)
+  text(0,'RIFF');u32(4,bytes.length-8);text(8,'WAVEfmt ');u32(16,16);u16(20,1);u16(22,1)
+  u32(24,16000);u32(28,32000);u16(32,2);u16(34,16);text(36,'data');u32(40,bytes.length-44)
+  for(let i=0;i<samples.length;i++)v.setInt16(44+i*2,Math.round(Math.min(1,Math.max(-1,samples[i]))*32767),true)
+  return bytes
+ }
+ async function online(samples,r){
+  const allowed=await new Promise(resolve=>{
+   modal('Gửi bản ghi cho Whisper?','<p>Chỉ gửi <b>'+Math.ceil(samples.length/16000)+' giây âm thanh</b> vừa ghi tới Cloudflare Workers AI để nhận chữ tiếng Việt. Không gửi sổ gia đình.</p><p>Nếu hủy, bản ghi sẽ bị bỏ và nội dung trước đó được giữ nguyên.</p>',
+    btn('close','Hủy bản ghi','','btn pale')+'<button type="button" id="sendVoice" class="btn primary">Gửi để nhận chữ</button>')
+   const dialog=$('modal'),send=$('sendVoice'),cancel=()=>resolve(false)
+   r.controller.signal.addEventListener('abort',()=>{if(send.isConnected&&dialog.open)dialog.close();resolve(false)},{once:true})
+   dialog.addEventListener('close',cancel,{once:true})
+   $('sendVoice').onclick=()=>{dialog.removeEventListener('close',cancel);dialog.close();resolve(true)}
+  })
+  if(!allowed||reco!==r)return null
+  r.status='Whisper đang nhận chữ…';sync()
+  const response=await fetch('https://kinhso-goi-y.checkin-license-server.workers.dev/v1/voice',{
+   method:'POST',headers:{'Content-Type':'audio/wav'},credentials:'omit',cache:'no-store',redirect:'error',
+   body:wav(samples),signal:r.controller.signal
+  })
+  const data=await response.json()
+  if(!response.ok)throw Error(({slow:'Quá nhiều lượt trong một phút. Vui lòng chờ một chút.',daily:'Đã hết lượt mic trực tuyến. Lượt mới lúc 7 giờ sáng giờ Việt Nam. Hãy dùng mic thường hoặc ngoại tuyến.',unclear:'Không nghe rõ. Hãy đọc lại gần mic hơn.'})[data.code]||'Dịch vụ nhận giọng đang bận.')
+  return data.text
+ }
+ function offline(samples,r){
+  r.status='Đang mở PhoWhisper…';sync()
+  return new Promise((resolve,reject)=>{
+   const worker=r.worker=new Worker('pho-worker.js',{type:'module'})
+   const fail=()=>{knownReady=false;reject(Error('Máy chưa chạy được PhoWhisper. Hãy kiểm tra gói mic, đóng bớt thẻ hoặc thử mic thường.'))}
+   r.controller.signal.addEventListener('abort',()=>resolve(null),{once:true})
+   worker.onerror=fail
+   worker.onmessage=({data})=>{
+    if(data.error)fail()
+    else if(data.ready){r.status='Đang nhận chữ trên máy…';sync()}
+    else resolve(data.text)
+   }
+   worker.postMessage({samples},[samples.buffer])
+  })
+ }
+ async function start(){
+  if(mode==='local'&&!knownReady){
+   knownReady=await window.KSOffline.voicePack().catch(()=>false)
+   if(mode!=='local'||view!=='entry'||reco)return
+   if(!knownReady)return packDialog()
+  }
+  if(mode==='cloud'&&!navigator.onLine)return notify('Cần mạng để dùng Whisper. Chọn Ngoại tuyến để xử lý trên máy.')
+  if(!navigator.mediaDevices?.getUserMedia||!window.AudioWorkletNode)return keyboardHelp('Thiết bị này chưa hỗ trợ ghi âm cho mic AI.')
+  const before=raw,kind=mode,r={pcm:true,starting:true,controller:new AbortController()}
+  let stream,context,source,node,interval,deadline,flushTimer,waitFlush
+  const blocks=[]
+  let length=0
+  const closeMic=()=>{
+   clearInterval(interval);clearTimeout(deadline);clearTimeout(flushTimer)
+   if(node)node.port.onmessage=null
+   stream?.getTracks().forEach(t=>t.stop())
+   source?.disconnect();node?.disconnect()
+   if(context&&context.state!=='closed')context.close().catch(()=>{})
+   context=source=node=stream=null
+  }
+  r.abort=()=>{
+   closeMic();blocks.length=0;waitFlush?.();r.worker?.terminate();r.controller.abort()
+   clearTimeout(r.timeout)
+  }
+  const fail=msg=>{
+   if(reco!==r)return
+   stopVoice();notify(msg)
+  }
+  r.stop=async()=>{
+   if(r.starting)return stopVoice()
+   try{
+    const rate=context.sampleRate
+    await new Promise(resolve=>{
+     waitFlush=resolve;flushTimer=setTimeout(resolve,300);node.port.postMessage('flush')
+    })
+    if(reco!==r)return
+    closeMic()
+    if(length<rate*.5)return fail('Đoạn ghi quá ngắn. Hãy đọc ít nhất nửa giây.')
+    const samples=new Float32Array(Math.min(480000,Math.floor(length*16000/rate)))
+    const input=new Float32Array(length)
+    let pos=0
+    for(const block of blocks){input.set(block,pos);pos+=block.length}
+    blocks.length=0
+    for(let i=0;i<samples.length;i++)samples[i]=input[Math.floor(i*rate/16000)]
+    if(!samples.some(v=>Math.abs(v)>.008))return fail('Không có tiếng trong bản ghi. Hãy kiểm tra micro.')
+    r.timeout=setTimeout(()=>fail('Nhận giọng quá lâu. Bản nháp được giữ nguyên.'),kind==='cloud'?90000:180000)
+    const text=kind==='cloud'?await online(samples,r):await offline(samples,r)
+    if(reco!==r)return
+    if(text===null)return stopVoice()
+    if(!text?.trim())return fail('Không nghe rõ. Hãy thử đọc lại.')
+    if(raw!==before)return fail('Bạn đã sửa nội dung. Đã giữ phần sửa tay.')
+    const segment=dictated(text,true,!!before.trim())
+    const gap=before.trim()&&!segment.startsWith('\n\n')?(/\n[ \t]*\n[ \t]*$/.test(before)?'\n\n':' '):''
+    const next=before.trimEnd()+gap+segment
+    if(next.length>30000)return fail('Nội dung vượt 30.000 ký tự. Hãy tách một phần trước.')
+    remember();raw=next;$('raw').value=raw;syncHistory()
+    r.abort();endVoice(r)
+   }catch(e){
+    fail(e instanceof TypeError?'Không thể nhận giọng lúc này. Hãy kiểm tra mạng hoặc thử mic thường.':e.message)
+   }
+  }
+  reco=r;$('voiceChoices').hidden=true;volumeUI()
+  try{
+   try{context=new AudioContext({sampleRate:16000})}catch{context=new AudioContext()}
+   const ready=Promise.all([context.resume(),context.audioWorklet.addModule('mic-pcm.js')])
+   ready.catch(()=>{})
+   const acquired=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})
+   if(reco!==r){acquired.getTracks().forEach(t=>t.stop());return}
+   stream=acquired
+   deadline=setTimeout(()=>fail('Không khởi động được mic. Hãy thử lại.'),12000)
+   await ready
+   clearTimeout(deadline)
+   if(reco!==r)return
+   source=context.createMediaStreamSource(stream)
+   node=new AudioWorkletNode(context,'ks-recorder')
+   node.port.onmessage=({data})=>{
+    if(reco!==r)return
+    if(!data)return waitFlush?.()
+    blocks.push(data);length+=data.length
+    if(length>=context.sampleRate*30&&!r.stopping)finishVoice()
+   }
+   node.onprocessorerror=()=>fail('Không đọc được âm thanh. Hãy thử lại.')
+   stream.getAudioTracks()[0].onended=()=>fail('Micro đã ngắt kết nối.')
+   source.connect(node);node.connect(context.destination)
+   r.starting=false;r.began=Date.now();sync()
+   interval=setInterval(sync,500)
+   deadline=setTimeout(()=>{if(reco===r&&!r.stopping)finishVoice()},30000)
+  }catch(e){fail(e.name==='NotAllowedError'?'Hãy cho phép Kính Sớ dùng micro.':'Không mở được mic. Hãy kiểm tra thiết bị hoặc thử mic thường.')}
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&reco?.pcm&&!reco.stopping&&!reco.starting)stopVoice()})
+ window.addEventListener('pagehide',()=>{if(reco?.pcm)stopVoice()})
+ return {controls,sync,select,install,start,removed(){knownReady=false},get mode(){return mode}}
+})()
+
+;
 window.icons={"Mic":[["path",{"d":"M12 19v3"}],["path",{"d":"M19 10v2a7 7 0 0 1-14 0v-2"}],["rect",{"x":"9","y":"2","width":"6","height":"13","rx":"3"}]],"MicOff":[["path",{"d":"M12 19v3"}],["path",{"d":"M15 9.34V5a3 3 0 0 0-5.68-1.33"}],["path",{"d":"M16.95 16.95A7 7 0 0 1 5 12v-2"}],["path",{"d":"M18.89 13.23A7 7 0 0 0 19 12v-2"}],["path",{"d":"m2 2 20 20"}],["path",{"d":"M9 9v3a3 3 0 0 0 5.12 2.12"}]],"Square":[["rect",{"width":"18","height":"18","x":"3","y":"3","rx":"2"}]],"AudioLines":[["path",{"d":"M2 10v3"}],["path",{"d":"M6 6v11"}],["path",{"d":"M10 3v18"}],["path",{"d":"M14 8v7"}],["path",{"d":"M18 5v13"}],["path",{"d":"M22 10v3"}]],"NotebookTabs":[["path",{"d":"M2 6h4"}],["path",{"d":"M2 10h4"}],["path",{"d":"M2 14h4"}],["path",{"d":"M2 18h4"}],["rect",{"width":"16","height":"20","x":"4","y":"2","rx":"2"}],["path",{"d":"M15 2v20"}],["path",{"d":"M15 7h5"}],["path",{"d":"M15 12h5"}],["path",{"d":"M15 17h5"}]],"BookOpenText":[["path",{"d":"M12 7v14"}],["path",{"d":"M16 12h2"}],["path",{"d":"M16 8h2"}],["path",{"d":"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"}],["path",{"d":"M6 12h2"}],["path",{"d":"M6 8h2"}]],"BookOpen":[["path",{"d":"M12 7v14"}],["path",{"d":"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"}]],"LibraryBig":[["rect",{"width":"8","height":"18","x":"3","y":"3","rx":"1"}],["path",{"d":"M7 3v18"}],["path",{"d":"M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z"}]],"CircleHelp":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"}],["path",{"d":"M12 17h.01"}]],"Smartphone":[["rect",{"width":"14","height":"20","x":"5","y":"2","rx":"2","ry":"2"}],["path",{"d":"M12 18h.01"}]],"Monitor":[["rect",{"width":"20","height":"14","x":"2","y":"3","rx":"2"}],["line",{"x1":"8","x2":"16","y1":"21","y2":"21"}],["line",{"x1":"12","x2":"12","y1":"17","y2":"21"}]],"SmartphoneNfc":[["rect",{"width":"7","height":"12","x":"2","y":"6","rx":"1"}],["path",{"d":"M13 8.32a7.43 7.43 0 0 1 0 7.36"}],["path",{"d":"M16.46 6.21a11.76 11.76 0 0 1 0 11.58"}],["path",{"d":"M19.91 4.1a15.91 15.91 0 0 1 .01 15.8"}]],"RefreshCw":[["path",{"d":"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],["path",{"d":"M21 3v5h-5"}],["path",{"d":"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],["path",{"d":"M8 16H3v5"}]],"Search":[["path",{"d":"m21 21-4.34-4.34"}],["circle",{"cx":"11","cy":"11","r":"8"}]],"X":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]],"Save":[["path",{"d":"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"}],["path",{"d":"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"}],["path",{"d":"M7 3v4a1 1 0 0 0 1 1h7"}]],"Check":[["path",{"d":"M20 6 9 17l-5-5"}]],"CircleCheck":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m9 12 2 2 4-4"}]],"ChevronDown":[["path",{"d":"m6 9 6 6 6-6"}]],"ChevronUp":[["path",{"d":"m18 15-6-6-6 6"}]],"ChevronRight":[["path",{"d":"m9 18 6-6-6-6"}]],"ChevronLeft":[["path",{"d":"m15 18-6-6 6-6"}]],"ArrowRight":[["path",{"d":"M5 12h14"}],["path",{"d":"m12 5 7 7-7 7"}]],"ArrowLeft":[["path",{"d":"m12 19-7-7 7-7"}],["path",{"d":"M19 12H5"}]],"BookMarked":[["path",{"d":"M10 2v8l3-3 3 3V2"}],["path",{"d":"M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"}]],"UsersRound":[["path",{"d":"M18 21a8 8 0 0 0-16 0"}],["circle",{"cx":"10","cy":"8","r":"5"}],["path",{"d":"M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"}]],"UserRound":[["circle",{"cx":"12","cy":"8","r":"5"}],["path",{"d":"M20 21a8 8 0 0 0-16 0"}]],"House":[["path",{"d":"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"}],["path",{"d":"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"}]],"LayoutGrid":[["rect",{"width":"7","height":"7","x":"3","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"14","rx":"1"}],["rect",{"width":"7","height":"7","x":"3","y":"14","rx":"1"}]],"Settings":[["path",{"d":"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"SlidersHorizontal":[["path",{"d":"M10 5H3"}],["path",{"d":"M12 19H3"}],["path",{"d":"M14 3v4"}],["path",{"d":"M16 17v4"}],["path",{"d":"M21 12h-9"}],["path",{"d":"M21 19h-5"}],["path",{"d":"M21 5h-7"}],["path",{"d":"M8 10v4"}],["path",{"d":"M8 12H3"}]],"Sparkles":[["path",{"d":"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"}],["path",{"d":"M20 2v4"}],["path",{"d":"M22 4h-4"}],["circle",{"cx":"4","cy":"20","r":"2"}]],"Plus":[["path",{"d":"M5 12h14"}],["path",{"d":"M12 5v14"}]],"Trash2":[["path",{"d":"M10 11v6"}],["path",{"d":"M14 11v6"}],["path",{"d":"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],["path",{"d":"M3 6h18"}],["path",{"d":"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}]],"ListPlus":[["path",{"d":"M16 5H3"}],["path",{"d":"M11 12H3"}],["path",{"d":"M16 19H3"}],["path",{"d":"M18 9v6"}],["path",{"d":"M21 12h-6"}]],"PencilLine":[["path",{"d":"M13 21h8"}],["path",{"d":"m15 5 4 4"}],["path",{"d":"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"}]],"FileSpreadsheet":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M8 13h2"}],["path",{"d":"M14 13h2"}],["path",{"d":"M8 17h2"}],["path",{"d":"M14 17h2"}]],"Download":[["path",{"d":"M12 15V3"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{"d":"m7 10 5 5 5-5"}]],"Upload":[["path",{"d":"M12 3v12"}],["path",{"d":"m17 8-5-5-5 5"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}]],"CloudDownload":[["path",{"d":"M12 13v8l-4-4"}],["path",{"d":"m12 21 4-4"}],["path",{"d":"M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284"}]],"Copy":[["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2","ry":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],"Info":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 16v-4"}],["path",{"d":"M12 8h.01"}]],"CircleAlert":[["circle",{"cx":"12","cy":"12","r":"10"}],["line",{"x1":"12","x2":"12","y1":"8","y2":"12"}],["line",{"x1":"12","x2":"12.01","y1":"16","y2":"16"}]],"MoreHorizontal":[["circle",{"cx":"12","cy":"12","r":"1"}],["circle",{"cx":"19","cy":"12","r":"1"}],["circle",{"cx":"5","cy":"12","r":"1"}]],"MapPin":[["path",{"d":"M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"}],["circle",{"cx":"12","cy":"10","r":"3"}]],"Flower2":[["path",{"d":"M12 5a3 3 0 1 1 3 3m-3-3a3 3 0 1 0-3 3m3-3v1M9 8a3 3 0 1 0 3 3M9 8h1m5 0a3 3 0 1 1-3 3m3-3h-1m-2 3v-1"}],["circle",{"cx":"12","cy":"8","r":"2"}],["path",{"d":"M12 10v12"}],["path",{"d":"M12 22c4.2 0 7-1.667 7-5-4.2 0-7 1.667-7 5Z"}],["path",{"d":"M12 22c-4.2 0-7-1.667-7-5 4.2 0 7 1.667 7 5Z"}]],"ScrollText":[["path",{"d":"M15 12h-5"}],["path",{"d":"M15 8h-5"}],["path",{"d":"M19 17V5a2 2 0 0 0-2-2H4"}],["path",{"d":"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"}]],"Scroll":[["path",{"d":"M19 17V5a2 2 0 0 0-2-2H4"}],["path",{"d":"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"}]],"CalendarDays":[["path",{"d":"M8 2v4"}],["path",{"d":"M16 2v4"}],["rect",{"width":"18","height":"18","x":"3","y":"4","rx":"2"}],["path",{"d":"M3 10h18"}],["path",{"d":"M8 14h.01"}],["path",{"d":"M12 14h.01"}],["path",{"d":"M16 14h.01"}],["path",{"d":"M8 18h.01"}],["path",{"d":"M12 18h.01"}],["path",{"d":"M16 18h.01"}]],"CalendarClock":[["path",{"d":"M16 14v2.2l1.6 1"}],["path",{"d":"M16 2v4"}],["path",{"d":"M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"}],["path",{"d":"M3 10h5"}],["path",{"d":"M8 2v4"}],["circle",{"cx":"16","cy":"16","r":"6"}]],"Landmark":[["path",{"d":"M10 18v-7"}],["path",{"d":"M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949z"}],["path",{"d":"M14 18v-7"}],["path",{"d":"M18 18v-7"}],["path",{"d":"M3 22h18"}],["path",{"d":"M6 18v-7"}]],"FileText":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M10 9H8"}],["path",{"d":"M16 13H8"}],["path",{"d":"M16 17H8"}]],"ClipboardPaste":[["path",{"d":"M11 14h10"}],["path",{"d":"M16 4h2a2 2 0 0 1 2 2v1.344"}],["path",{"d":"m17 18 4-4-4-4"}],["path",{"d":"M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113"}],["rect",{"x":"8","y":"2","width":"8","height":"4","rx":"1"}]],"Menu":[["path",{"d":"M4 5h16"}],["path",{"d":"M4 12h16"}],["path",{"d":"M4 19h16"}]],"ArrowUpRight":[["path",{"d":"M7 7h10v10"}],["path",{"d":"M7 17 17 7"}]],"ContactRound":[["path",{"d":"M16 2v2"}],["path",{"d":"M17.915 22a6 6 0 0 0-12 0"}],["path",{"d":"M8 2v2"}],["circle",{"cx":"12","cy":"12","r":"4"}],["rect",{"x":"3","y":"4","width":"18","height":"18","rx":"2"}]],"Undo2":[["path",{"d":"M9 14 4 9l5-5"}],["path",{"d":"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"}]],"Redo2":[["path",{"d":"m15 14 5-5-5-5"}],["path",{"d":"M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"}]],"PenLine":[["path",{"d":"M13 21h8"}],["path",{"d":"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"}]],"RotateCcw":[["path",{"d":"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"}],["path",{"d":"M3 3v5h5"}]],"DatabaseBackup":[["ellipse",{"cx":"12","cy":"5","rx":"9","ry":"3"}],["path",{"d":"M3 12a9 3 0 0 0 5 2.69"}],["path",{"d":"M21 9.3V5"}],["path",{"d":"M3 5v14a9 3 0 0 0 6.47 2.88"}],["path",{"d":"M12 12v4h4"}],["path",{"d":"M13 20a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L12 16"}]],"HardDrive":[["path",{"d":"M10 16h.01"}],["path",{"d":"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"}],["path",{"d":"M21.946 12.013H2.054"}],["path",{"d":"M6 16h.01"}]],"FileDown":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M12 18v-6"}],["path",{"d":"m9 15 3 3 3-3"}]],"FileUp":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M12 12v6"}],["path",{"d":"m15 15-3-3-3 3"}]],"ListFilter":[["path",{"d":"M2 5h20"}],["path",{"d":"M6 12h12"}],["path",{"d":"M9 19h6"}]],"CheckCheck":[["path",{"d":"M18 6 7 17l-5-5"}],["path",{"d":"m22 10-7.5 7.5L13 16"}]],"LoaderCircle":[["path",{"d":"M21 12a9 9 0 1 1-6.219-8.56"}]],"FolderOpen":[["path",{"d":"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"}]],"ChevronFirst":[["path",{"d":"m17 18-6-6 6-6"}],["path",{"d":"M7 6v12"}]],"CirclePlus":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M8 12h8"}],["path",{"d":"M12 8v8"}]],"Printer":[["path",{"d":"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"}],["path",{"d":"M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"}],["rect",{"x":"6","y":"14","width":"12","height":"8","rx":"1"}]],"Eye":[["path",{"d":"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"PanelLeft":[["rect",{"width":"18","height":"18","x":"3","y":"3","rx":"2"}],["path",{"d":"M9 3v18"}]],"Minus":[["path",{"d":"M5 12h14"}]],"CheckSquare":[["path",{"d":"M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344"}],["path",{"d":"m9 11 3 3L22 4"}]],"Star":[["path",{"d":"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"}]],"List":[["path",{"d":"M3 5h.01"}],["path",{"d":"M3 12h.01"}],["path",{"d":"M3 19h.01"}],["path",{"d":"M8 5h13"}],["path",{"d":"M8 12h13"}],["path",{"d":"M8 19h13"}]],"Music":[["path",{"d":"M9 18V5l12-2v13"}],["circle",{"cx":"6","cy":"18","r":"3"}],["circle",{"cx":"18","cy":"16","r":"3"}]],"History":[["path",{"d":"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"}],["path",{"d":"M3 3v5h5"}],["path",{"d":"M12 7v5l4 2"}]],"Keyboard":[["path",{"d":"M10 8h.01"}],["path",{"d":"M12 12h.01"}],["path",{"d":"M14 8h.01"}],["path",{"d":"M16 12h.01"}],["path",{"d":"M18 8h.01"}],["path",{"d":"M6 8h.01"}],["path",{"d":"M7 16h10"}],["path",{"d":"M8 12h.01"}],["rect",{"width":"20","height":"16","x":"2","y":"4","rx":"2"}]],"ShieldCheck":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"Maximize2":[["path",{"d":"M15 3h6v6"}],["path",{"d":"m21 3-7 7"}],["path",{"d":"m3 21 7-7"}],["path",{"d":"M9 21H3v-6"}]],"Volume2":[["path",{"d":"M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"}],["path",{"d":"M16 9a5 5 0 0 1 0 6"}],["path",{"d":"M19.364 18.364a9 9 0 0 0 0-12.728"}]],"Wifi":[["path",{"d":"M12 20h.01"}],["path",{"d":"M2 8.82a15 15 0 0 1 20 0"}],["path",{"d":"M5 12.859a10 10 0 0 1 14 0"}],["path",{"d":"M8.5 16.429a5 5 0 0 1 7 0"}]],"QrCode":[["rect",{"width":"5","height":"5","x":"3","y":"3","rx":"1"}],["rect",{"width":"5","height":"5","x":"16","y":"3","rx":"1"}],["rect",{"width":"5","height":"5","x":"3","y":"16","rx":"1"}],["path",{"d":"M21 16h-3a2 2 0 0 0-2 2v3"}],["path",{"d":"M21 21v.01"}],["path",{"d":"M12 7v3a2 2 0 0 1-2 2H7"}],["path",{"d":"M3 12h.01"}],["path",{"d":"M12 3h.01"}],["path",{"d":"M12 16v.01"}],["path",{"d":"M16 12h1"}],["path",{"d":"M21 12v.01"}],["path",{"d":"M12 21v-1"}]],"FilePlus2":[["path",{"d":"M11.35 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v5.35"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M14 19h6"}],["path",{"d":"M17 16v6"}]],"Image":[["rect",{"width":"18","height":"18","x":"3","y":"3","rx":"2","ry":"2"}],["circle",{"cx":"9","cy":"9","r":"2"}],["path",{"d":"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"}]],"ZoomIn":[["circle",{"cx":"11","cy":"11","r":"8"}],["line",{"x1":"21","x2":"16.65","y1":"21","y2":"16.65"}],["line",{"x1":"11","x2":"11","y1":"8","y2":"14"}],["line",{"x1":"8","x2":"14","y1":"11","y2":"11"}]],"ZoomOut":[["circle",{"cx":"11","cy":"11","r":"8"}],["line",{"x1":"21","x2":"16.65","y1":"21","y2":"16.65"}],["line",{"x1":"8","x2":"14","y1":"11","y2":"11"}]],"Expand":[["path",{"d":"m15 15 6 6"}],["path",{"d":"m15 9 6-6"}],["path",{"d":"M21 16v5h-5"}],["path",{"d":"M21 8V3h-5"}],["path",{"d":"M3 16v5h5"}],["path",{"d":"m3 21 6-6"}],["path",{"d":"M3 8V3h5"}],["path",{"d":"M9 9 3 3"}]],"ScanText":[["path",{"d":"M3 7V5a2 2 0 0 1 2-2h2"}],["path",{"d":"M17 3h2a2 2 0 0 1 2 2v2"}],["path",{"d":"M21 17v2a2 2 0 0 1-2 2h-2"}],["path",{"d":"M7 21H5a2 2 0 0 1-2-2v-2"}],["path",{"d":"M7 8h8"}],["path",{"d":"M7 12h10"}],["path",{"d":"M7 16h6"}]],"FolderHeart":[["path",{"d":"M10.638 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v3.417"}],["path",{"d":"M14.62 18.8A2.25 2.25 0 1 1 18 15.836a2.25 2.25 0 1 1 3.38 2.966l-2.626 2.856a.998.998 0 0 1-1.507 0z"}]],"AlignLeft":[["path",{"d":"M21 5H3"}],["path",{"d":"M15 12H3"}],["path",{"d":"M17 19H3"}]],"EllipsisVertical":[["circle",{"cx":"12","cy":"12","r":"1"}],["circle",{"cx":"12","cy":"5","r":"1"}],["circle",{"cx":"12","cy":"19","r":"1"}]]}
 ;
 /*!
@@ -3894,6 +4082,7 @@ function volumeUI(){
  $('mic').querySelector('b').textContent=reco?.stopping?'Đang nhận câu cuối…':reco?'Dừng nghe':'Nhấn để đọc'
  $('mic').querySelector('small').textContent=reco?.stopping?'Bạn có thể sửa trực tiếp trong ô Nội dung.':reco?'Đang nghe tiếng Việt…':'Đọc tên, năm sinh và địa chỉ'
  $('mic').querySelector('.micIcon').innerHTML=ic(reco?'Square':'Mic',34)
+ window.KSMic?.sync()
  updateNext();$('char').textContent=raw.length.toLocaleString('vi-VN')+' / 30.000'
 }
 function syncHistory(){for(let a of ['undo','redo']){let b=document.querySelector('[data-act="'+a+'"]');if(b)b.disabled=!(a==='undo'?undo:redo).length}}
@@ -3901,7 +4090,7 @@ function entryPage(){
  const wave=[3,8,15,11,6,9,15,6,20,31,16,11,24,9,16,8,21,37,53,35,24,14,31,21,12,22,13,17,8,11,4].map((n,j)=>'<i style="height:'+n+'px;--n:'+j+'"></i>').join('')
  return hero('Nhập hộ gia đình','Nhập nội dung → Kiểm tra → Chọn mẫu và in',true)+
  '<div class="workspace"><section class="capture"><button data-act="mic" type="button" id="mic"><span class="sound"><span class="wave">'+wave+'</span><span class="micIcon"></span><span class="wave">'+wave+'</span></span><span class="voiceLabel"><b>Nhấn để đọc</b><small></small></span></button>'+
- '<div class="captureText"><div class="row"><label for="raw">Nội dung</label>'+btn('photo','Nhập từ ảnh','','link')+btn('example','Dùng ví dụ','ClipboardPaste','link')+'</div><textarea id="raw" rows="6" maxlength="30000" placeholder="Nguyễn Văn Minh sinh năm 1990, vợ Trần Thị Lan sinh năm 1991. Địa chỉ số 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội."></textarea><div class="row editText"><small id="char"></small>'+btn('ai','Gợi ý AI','Sparkles','link aiButton')+btn('clear','Xóa','Trash2','muted')+'</div><div id="voiceChoices" class="ksBar" hidden></div><p class="voiceTip">Đọc tên, năm sinh rồi nói “nhà ở số…” hoặc “địa chỉ…”. Nói “hộ tiếp theo” để đổi hộ.</p>'+btn('parse','Tách thông tin','ScanText','btn primary')+'</div></section>'+
+ '<div class="captureText">'+(window.KSMic?.controls()||'')+'<div class="row"><label for="raw">Nội dung</label>'+btn('photo','Nhập từ ảnh','','link')+btn('example','Dùng ví dụ','ClipboardPaste','link')+'</div><textarea id="raw" rows="6" maxlength="30000" placeholder="Nguyễn Văn Minh sinh năm 1990, vợ Trần Thị Lan sinh năm 1991. Địa chỉ số 86 Kiên Thành, Trâu Quỳ, Gia Lâm, Hà Nội."></textarea><div class="row editText"><small id="char"></small>'+btn('ai','Gợi ý AI','Sparkles','link aiButton')+btn('clear','Xóa','Trash2','muted')+'</div><div id="voiceChoices" class="ksBar" hidden></div><p class="voiceTip">Đọc tên, năm sinh rồi nói “nhà ở số…” hoặc “địa chỉ…”. Nói “hộ tiếp theo” để đổi hộ.</p>'+btn('parse','Tách thông tin','ScanText','btn primary')+'</div></section>'+
  '<div id="review">'+review()+'</div></div>'
 }
 function nextSteps(){
@@ -4058,7 +4247,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.4.3').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.5.0').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4157,7 +4346,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.4.3')
+ await script('xem.js?v=2.5.0')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4341,6 +4530,7 @@ function finishVoice(after){
  if(after)r.after=after
  if(r.stopping)return
  r.stopping=true;volumeUI()
+ if(r.pcm)return r.stop()
  r.fallback=setTimeout(()=>endVoice(r,true),2500)
  try{r.stop()}catch{endVoice(r,true)}
 }
@@ -4431,10 +4621,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.4.3')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.5.0')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.4.3'),script('decoder.js?v=2.4.3')])
+    await Promise.all([script('encoder.js?v=2.5.0'),script('decoder.js?v=2.5.0')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -4677,6 +4867,7 @@ function guide(){
   ['Nhập nhiều hộ hoặc nhiều mẫu','Mỗi hộ cách nhau một dòng trống hoặc nói “hộ tiếp theo”. Tối đa 10 hộ mỗi lượt nhập. Trong Sổ gia đình, đánh dấu các hộ, bấm Chọn mẫu sớ, tích các mẫu rồi bấm Lập lô. Soát từng lô theo khổ giấy.'],
   ['Khi web hỏi “Có phải ý bạn là…?”','Ví dụ, “sinh năm 06” cần xác nhận năm đầy đủ. Chọn một phương án cho từng đoạn, rồi bấm <b>Xác nhận và tách</b>. Nếu đều sai, chọn <b>Tự sửa đoạn này</b>. Nút Tách thông tin phân tích văn bản trên thiết bị.'],
   ['Gợi ý AI có gửi dữ liệu đi không?','Chỉ khi bạn bấm <b>Gửi cho AI</b>, đoạn chữ đã xem trước mới được gửi tới Cloudflare Workers AI. Bạn có thể bôi đen một đoạn để gửi riêng. So sánh, sửa lại rồi chọn <b>Dùng và tách</b> hoặc <b>Giữ bản gốc</b>. AI cần mạng và có giới hạn lượt dùng trên website.'],
+  ['Chọn micro trên website','<b>Mic thường</b> dùng dịch vụ của trình duyệt. <b>Trực tuyến</b> ghi tối đa 30 giây rồi hỏi trước khi gửi âm thanh cho Whisper trên Cloudflare. <b>Ngoại tuyến</b> cần tải PhoWhisper Small khoảng 320 MB một lần, xử lý ngay trên máy. Hai mic AI đều dừng sau 30 giây. Bấm mic lần nữa để dừng sớm. Soát chữ trước khi tách hoặc chọn Gợi ý AI nếu muốn gửi văn bản để phân tích thêm.'],
   ['Đọc từ ảnh và giọng nói','Chọn ảnh, khoanh vùng rồi bấm Đọc vùng đã chọn. Soát tên, dấu và năm sinh trước khi bấm Thêm vào nội dung. Chỉ chọn Mỗi dòng là một hộ riêng nếu các dòng thuộc các hộ khác nhau. Có thể nói “dấu phẩy” hoặc “xuống dòng”. Giọng nói có thể dùng mạng của nhà cung cấp trình duyệt.'],
   ['Ngày lễ, gia tiên và Excel','Trong Thông tin cúng, chọn ngày dương để đổi sang âm lịch hoặc điền ngày âm và kiểm tra tháng nhuận. Ví dụ “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990”. Để tải Excel, bấm vào ảnh mẫu rồi chọn Tải sổ Excel. Excel dùng từ điển riêng.'],
   ['Dùng chung với nhóm','Lưu hộ cá nhân trước. Vào Nhóm để tạo sổ hoặc tham gia bằng mã mời. Chủ sổ tạo đợt lễ. Người nhập chọn hộ gửi soát, người soát duyệt, bàn in nhận lô. Chỉ xác nhận đã in hoặc đã giao khi đã kiểm tra thực tế. Giữ kín mã cá nhân.'],
@@ -4828,7 +5019,12 @@ async function action(a,b){
  case 'ai':offerAI();break
  case 'localParse':$('modal').close();parse();break
  case 'parse':parse();break
- case 'mic':if(!reco&&!retrieve('speechOK',false)&&window.isSecureContext&&(window.SpeechRecognition||window.webkitSpeechRecognition))ask('Nhận giọng nói tiếng Việt','Dịch vụ nhận dạng của trình duyệt có thể gửi âm thanh lên mạng. Bạn cũng có thể gõ hoặc dán nội dung.',()=>{persist('speechOK',true);voice()},'Bắt đầu nghe');else voice();break
+ case 'micMode':await window.KSMic.select(b);break
+ case 'downloadVoice':await window.KSMic.install();break
+ case 'mic':
+  if(reco?.pcm){if(reco.stopping||reco.starting)stopVoice();else finishVoice();break}
+  if(!reco&&window.KSMic&&window.KSMic.mode!=='browser'){await window.KSMic.start();break}
+  if(!reco&&!retrieve('speechOK',false)&&window.isSecureContext&&(window.SpeechRecognition||window.webkitSpeechRecognition))ask('Nhận giọng nói tiếng Việt','Dịch vụ nhận dạng của trình duyệt có thể gửi âm thanh lên mạng. Bạn cũng có thể gõ hoặc dán nội dung.',()=>{persist('speechOK',true);voice()},'Bắt đầu nghe');else voice();break
 
  case 'focusRaw':$('modal').close();$('raw').focus();break
  case 'save':commit();break
@@ -5227,7 +5423,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const version="2.4.3",packs={"core":["index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const version="2.5.0",packs={"voice":["pho-worker.js","transformers.min.js","ort-wasm-simd-threaded.jsep.wasm","ort-wasm-simd-threaded.jsep.mjs","pho/small/config.json","pho/small/tokenizer_config.json","pho/small/generation_config.json","pho/small/tokenizer.json","pho/small/preprocessor_config.json","pho/small/onnx/encoder_model_quantized.onnx","pho/small/onnx/decoder_model_merged_quantized.onnx"],"core":["mic-pcm.js","index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 // Shared by the installed web app and the separate update page.
 const UpdateSafety=(()=>{
  const key='kinhso.export.v1'
@@ -5314,19 +5510,19 @@ const UpdateSafety=(()=>{
  return {show,markBackup}
 })()
 
-;const sizes={"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
+;const sizes={"voice":320,"print":16,"preview":16,"excel":35,"ocr":14,"hand":103};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
  const supported=window.isSecureContext&&'serviceWorker' in navigator
  let reg,offer,message='',active='',refresh=false
- const labels={print:'In sớ và tải PDF',preview:'Ảnh xem trước 750 mẫu',excel:'Xuất sổ Excel',ocr:'Đọc chữ in',hand:'Bộ đọc chữ viết tay'}
+ const labels={voice:'Mic ngoại tuyến · PhoWhisper Small',print:'In sớ và tải PDF',preview:'Ảnh xem trước 750 mẫu',excel:'Xuất sổ Excel',ocr:'Đọc chữ in',hand:'Bộ đọc chữ viết tay'}
  const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e})
  window.addEventListener('appinstalled',()=>{offer=null;notify('Đã cài Kính Sớ.')})
  function send(worker,op,pack){
   return new Promise((resolve,reject)=>{
    const c=new MessageChannel()
-   const timer=setTimeout(()=>{c.port1.close();reject(Error('Chưa nhận được phản hồi. Hãy thử lại.'))},300000)
+   const timer=setTimeout(()=>{c.port1.close();reject(Error('Chưa nhận được phản hồi. Hãy thử lại.'))},pack==='voice'?1200000:300000)
    c.port1.onmessage=({data})=>{
     if(data.progress){if($('ksDownload'))$('ksDownload').textContent='Đang xử lý '+data.progress;return}
     clearTimeout(timer);c.port1.close()
@@ -5399,7 +5595,7 @@ const Offline=(()=>{
      return '<div class="ksLine ksSheet"><strong>'+label+'<br><small>'+sizes[id]+' MB · '+(done?'Đã lưu':state[id]?'Đã lưu một phần':'Chưa lưu')+'</small></strong>'+
       (done?'':act('save',state[id]?'Tải tiếp':'Tải về',id))+(state[id]?act('delete','Gỡ gói',id):'')+'</div>'
    }).join(''):'')+
-   '<small>Chữ viết tay cần cả gói Đọc chữ in. In cá nhân cần gói In sớ và tải PDF. Làm việc nhóm cần mạng để mở sổ, duyệt, nhận và xuất lô. Giọng nói tùy trình duyệt. Gỡ gói không xóa hồ sơ. Hãy sao lưu sổ riêng vì trình duyệt có thể dọn bộ nhớ.</small>'
+   '<small>Chữ viết tay cần cả gói Đọc chữ in. In cá nhân cần gói In sớ và tải PDF. Làm việc nhóm cần mạng để mở sổ, duyệt, nhận và xuất lô. Gói mic tải từ website và Hugging Face. Mic thường tùy trình duyệt. Gỡ gói không xóa hồ sơ. Hãy sao lưu sổ riêng vì trình duyệt có thể dọn bộ nhớ.</small>'
  }
  document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-off]')
@@ -5416,12 +5612,18 @@ const Offline=(()=>{
    }else{
     active=id;panel()
     await send(reg.active,off,id)
+    if(id==='voice'&&off==='delete')window.KSMic.removed()
     message=labels[id]+(off==='save'?' đã sẵn sàng.':' đã được gỡ.')
    }
   }catch(err){refresh=false;message=err.message;notify(message)}
   finally{active='';panel()}
  })
- return {markBackup:UpdateSafety.markBackup,open(){modal('Cài đặt và ngoại tuyến','<div class="ksForm" id="ksOffline"></div>');panel()}}
+ async function voicePack(op='status'){
+  if(!reg?.active||!navigator.serviceWorker.controller)throw Error('Hãy mở lại website khi có mạng để chuẩn bị chế độ ngoại tuyến.')
+  const result=await send(reg.active,op,'voice')
+  return result.state.voice===packs.voice.length
+ }
+ return {voicePack,markBackup:UpdateSafety.markBackup,open(){modal('Cài đặt và ngoại tuyến','<div class="ksForm" id="ksOffline"></div>');panel()}}
 })()
 
 window.KSOffline=Offline

@@ -1,4 +1,6 @@
-# Kính Sớ 2.4.3
+# Kính Sớ 2.5.0
+
+**Mic thường** dùng tính năng của trình duyệt. **Trực tuyến** ghi tối đa 30 giây, chỉ gửi âm thanh tới Cloudflare Whisper sau khi xác nhận. **Ngoại tuyến** cần tải gói khoảng 320 MB từ website và Hugging Face. Âm thanh được xử lý trên thiết bị, không tự chuyển sang dịch vụ khác. Xem hoặc gỡ gói trong Dữ liệu → Cài đặt và ngoại tuyến. Gói dùng [PhoWhisper Small của VinAI](https://huggingface.co/vinai/PhoWhisper-small), [bản ONNX int8](https://huggingface.co/pdnhan/PhoWhisper-small-mobile), Transformers.js 3.8.1 và ONNX Runtime Web. Trình duyệt có thể xóa gói khi thiếu dung lượng.
 
 Cập nhật không xóa sổ hay bản nháp. Chọn **Tải bản sao lưu** rồi kiểm tra tệp trong thư mục tải xuống. Khi cần khôi phục, chọn **Dữ liệu → Nhập hộ từ tệp** và đánh dấu **Khôi phục bản nháp** khi ô nhập đang trống. Bản sao cá nhân không chứa sổ nhóm.
 
