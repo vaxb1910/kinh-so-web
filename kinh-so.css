@@ -562,8 +562,9 @@ dialog.proof{width:min(1070px,95vw);max-height:95dvh}
  .editor .leapField{grid-column:1/-1}
 }
 
-.micModes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;background:#eef3ee;border-radius:12px;padding:4px;margin:0 0 9px}
-.micModes button{display:block;min-width:0;transition:box-shadow .15s;min-height:42px;padding:5px 2px;border-radius:9px;white-space:normal;line-height:1.25;color:#36564b;font-size:13px;font-weight:500}
+.micModes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;background:#eef3ee;border-radius:12px;padding:4px;margin:0 0 9px}
+.micModes button{grid-column:span 2;display:block;min-width:0;transition:box-shadow .15s;min-height:42px;padding:5px 2px;border-radius:9px;white-space:normal;line-height:1.25;color:#36564b;font-size:13px;font-weight:500}
+.micModes button:nth-child(n+4){grid-column:span 3}
 .micModes button[aria-pressed=true]{background:#09664f;color:#fff;box-shadow:0 1px 4px #153c3028;font-weight:650}
 .micModes button.micSaved:after{content:" ✓";font-size:.9em}
 .micModes button:focus-visible{outline:2px solid var(--accent)}
