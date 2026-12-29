@@ -17,17 +17,12 @@ Gipformer 1.5 68M RNNT by G-Group AI Lab, CC BY-NC 4.0, noncommercial use only.
 https://huggingface.co/g-group-ai-lab/gipformer1.5-68M-rnnt
 https://creativecommons.org/licenses/by-nc/4.0/
 
-TinyASR Vietnamese by Telegram Messenger, Apache License 2.0 (text below).
-https://huggingface.co/TelegramMessenger/TinyASR
-TinyASR WebAssembly and reference file API by Dmytro Karaush, Apache License 2.0.
-https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
-Kính Sớ provides a single-language browser worker for local recordings.
-All optional weights and runtime binaries are fetched separately and unmodified.
+All optional model weights are fetched separately and unmodified.
 
-Silero VAD, https://github.com/snakers4/silero-vad
+ONNX Runtime, https://github.com/microsoft/onnxruntime
 MIT License
 
-Copyright (c) 2020-present Silero Team
+Copyright (c) Microsoft Corporation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

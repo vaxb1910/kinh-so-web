@@ -1,7 +1,7 @@
 'use strict'
 // Recording stays local. Only the explicit browser mode can use browser speech services.
 window.KSMic=(()=>{
- const modes={browser:'Mic thường',zip:'Zipformer 30M',zip150:'Zipformer 150M',zip68:'Gipformer 68M',tiny:'Telegram TinyASR'}
+ const modes={browser:'Mic thường',zip:'Zipformer 30M',zip150:'Zipformer 150M',zip68:'Gipformer 68M'}
  const readyPacks=new Set(),excluded=new Set()
  // Run only the requested subset, always starting with the selected mic.
  function comparison(){
@@ -71,14 +71,12 @@ window.KSMic=(()=>{
  const back=()=>btn('close','Quay lại','','btn pale')
  function packDialog(key){
   if(downloading)return modal('Đang tải '+modes[downloading],'<p id="ksDownload" role="status">Giữ trang mở trong khi tải gói mic.</p>',back())
-  const gip=key==='zip68',tiny=key==='tiny'
-  const author=gip?'G-Group AI Lab':tiny?'Telegram':'hynt',license=gip?'by-nc':'by-nc-nd'
-  const source=gip?'g-group-ai-lab/gipformer1.5-68M-rnnt':tiny?'TelegramMessenger/TinyASR':key==='zip150'?'hynt/ZipFormer-150M-CR-CTC-RNNT-6000h':'hynt/Zipformer-30M-RNNT-6000h'
-  const terms=tiny?'<a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener noreferrer">Apache 2.0</a>':
-   'chỉ dùng phi thương mại theo <a href="https://creativecommons.org/licenses/'+license+'/4.0/" target="_blank" rel="noopener noreferrer">CC '+license.toUpperCase()+' 4.0</a>'
+  const gip=key==='zip68'
+  const author=gip?'G-Group AI Lab':'hynt',license=gip?'by-nc':'by-nc-nd'
+  const source=gip?'g-group-ai-lab/gipformer1.5-68M-rnnt':key==='zip150'?'hynt/ZipFormer-150M-CR-CTC-RNNT-6000h':'hynt/Zipformer-30M-RNNT-6000h'
+  const terms='chỉ dùng phi thương mại theo <a href="https://creativecommons.org/licenses/'+license+'/4.0/" target="_blank" rel="noopener noreferrer">CC '+license.toUpperCase()+' 4.0</a>'
   modal('Tải '+modes[key]+'?', '<p>Nhận giọng tiếng Việt trên máy, kể cả khi mất mạng. Âm thanh không được gửi đi.</p><p>Tải một lần khoảng <b>'+window.KSOffline.micSize(key)+'</b> qua Wi-Fi.</p>'+
    '<p class="aiTip">Mô hình của <a href="https://huggingface.co/'+source+'" target="_blank" rel="noopener noreferrer">'+author+'</a> · '+terms+'.</p>'+
-   (tiny?'<p>Bản thử nghiệm tiếng Việt. Không cần tài khoản Telegram. Gói nhỏ, nhưng có thể mất nhiều thời gian hơn khi đọc câu dài.</p>':'')+
    (key==='zip150'?'<p>Gói 150M cần nhiều bộ nhớ. Hãy lưu hồ sơ trước khi thử trên điện thoại.</p>':'')+
    '<p>Tải từ hai gói để so sánh cùng một bản ghi. Có thể gỡ từng gói trong Cài đặt và ngoại tuyến.</p>',
    back()+btn('downloadVoice','Tải gói mic','Download','btn primary'))
@@ -143,7 +141,7 @@ window.KSMic=(()=>{
   if(session?.key===key)return session
   release()
   const started=performance.now()
-  const worker=new Worker(key==='tiny'?'tiny-worker.js':'zip-worker.js')
+  const worker=new Worker('zip-worker.js')
   const job=session={worker,key}
   job.loaded=new Promise(resolve=>{job.ready=resolve})
   job.fail=()=>{
@@ -4432,7 +4430,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.9.0').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.9.1').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4531,7 +4529,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.9.0')
+ await script('xem.js?v=2.9.1')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4836,10 +4834,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.9.0')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.9.1')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.9.0'),script('decoder.js?v=2.9.0')])
+    await Promise.all([script('encoder.js?v=2.9.1'),script('decoder.js?v=2.9.1')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -5082,7 +5080,7 @@ function guide(){
   ['Nhập nhiều hộ hoặc nhiều mẫu','Mỗi hộ cách nhau một dòng trống hoặc nói “hộ tiếp theo”. Tối đa 10 hộ mỗi lượt nhập. Trong Sổ gia đình, đánh dấu các hộ, bấm Chọn mẫu sớ, tích các mẫu rồi bấm Lập lô. Soát từng lô theo khổ giấy.'],
   ['Khi web hỏi “Có phải ý bạn là…?”','Ví dụ, “sinh năm 06” cần xác nhận năm đầy đủ. Chọn một phương án cho từng đoạn, rồi bấm <b>Xác nhận và tách</b>. Nếu đều sai, chọn <b>Tự sửa đoạn này</b>. Nút Tách thông tin phân tích văn bản trên thiết bị.'],
   ['Gợi ý AI có gửi dữ liệu đi không?','Chỉ khi bạn bấm <b>Gửi cho AI</b>, đoạn chữ đã xem trước mới được gửi tới Cloudflare Workers AI. Bạn có thể bôi đen một đoạn để gửi riêng. So sánh, sửa lại rồi chọn <b>Dùng và tách</b> hoặc <b>Giữ bản gốc</b>. AI cần mạng và có giới hạn lượt dùng trên website.'],
-  ['Chọn micro trên website','<b>Mic thường</b> có thể gửi âm thanh qua mạng. Để nhận giọng ngay trên máy, chọn <b>Zipformer 30M</b> hoặc <b>Zipformer 150M</b> và tải qua Wi-Fi. Có thể thử thêm <b>Gipformer 68M</b> và <b>Telegram TinyASR</b>. Không cần tài khoản Telegram. 30M được ưu tiên khi đã cài. Zipformer và Gipformer chỉ dùng phi thương mại.'],
+  ['Chọn micro trên website','<b>Mic thường</b> có thể gửi âm thanh qua mạng. Để nhận giọng ngay trên máy, chọn <b>Zipformer 30M</b> hoặc <b>Zipformer 150M</b> và tải qua Wi-Fi. Có thể thử thêm <b>Gipformer 68M</b>. 30M được ưu tiên khi đã cài. Zipformer và Gipformer chỉ dùng phi thương mại.'],
   ['So sánh giọng đọc','Tải ít nhất hai gói. Chọn mic chạy trước, bật <b>So sánh cùng bản ghi</b>. Nếu đã cài ba gói trở lên, dùng <b>Chọn mic</b> để bỏ bớt những gói không muốn thử. Nhấn mic, đọc tối đa 30 giây rồi dừng. Máy sẽ chạy lần lượt. Bấm <b>Dùng bản này</b> để thêm kết quả vào ô Nội dung. Đóng bảng để giữ nguyên nội dung cũ.'],
   ['Đọc từ ảnh và giọng nói','Chọn ảnh, khoanh vùng rồi bấm Đọc vùng đã chọn. Soát tên, dấu và năm sinh trước khi bấm Thêm vào nội dung. Chỉ chọn Mỗi dòng là một hộ riêng nếu các dòng thuộc các hộ khác nhau. Có thể nói “dấu phẩy” hoặc “xuống dòng”. Giọng nói có thể dùng mạng của nhà cung cấp trình duyệt.'],
   ['Ngày lễ, gia tiên và Excel','Trong Thông tin cúng, chọn ngày dương để đổi sang âm lịch hoặc điền ngày âm và kiểm tra tháng nhuận. Ví dụ “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990”. Để tải Excel, bấm vào ảnh mẫu rồi chọn Tải sổ Excel. Excel dùng từ điển riêng.'],
@@ -5639,7 +5637,7 @@ if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
 
 ;(()=>{
-const micPacks=["zip","zip150","zip68","tiny"],version="2.9.0",packs={"zip":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip30/decoder.onnx","zip30/encoder.int8.onnx","zip30/joiner.int8.onnx","zip30/tokens.txt"],"zip150":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip150/decoder.onnx","zip150/encoder.int8.onnx","zip150/joiner.int8.onnx","zip150/tokens.txt"],"zip68":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip68/decoder.onnx","zip68/encoder.int8.onnx","zip68/joiner.int8.onnx","zip68/tokens.txt"],"tiny":["tiny/silero_vad.onnx.gz","tiny/vi.tzf.gz","tiny/tinyasr.wasm"],"core":["zip-worker.js","tiny-worker.js","mic-pcm.js","index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const micPacks=["zip","zip150","zip68"],version="2.9.1",packs={"zip":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip30/decoder.onnx","zip30/encoder.int8.onnx","zip30/joiner.int8.onnx","zip30/tokens.txt"],"zip150":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip150/decoder.onnx","zip150/encoder.int8.onnx","zip150/joiner.int8.onnx","zip150/tokens.txt"],"zip68":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip68/decoder.onnx","zip68/encoder.int8.onnx","zip68/joiner.int8.onnx","zip68/tokens.txt"],"core":["zip-worker.js","mic-pcm.js","index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 // Shared by the installed web app and the separate update page.
 const UpdateSafety=(()=>{
  const key='kinhso.export.v1'
@@ -5726,7 +5724,7 @@ const UpdateSafety=(()=>{
  return {show,markBackup}
 })()
 
-;const sizes={"zip":51,"zip150":174,"zip68":90,"tiny":40,"print":16,"preview":16,"excel":35,"ocr":14,"hand":103},modelSizes={"zip":34,"zip150":158,"zip68":74,"tiny":40};
+;const sizes={"zip":51,"zip150":174,"zip68":90,"print":16,"preview":16,"excel":35,"ocr":14,"hand":103},modelSizes={"zip":34,"zip150":158,"zip68":74};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
  const supported=window.isSecureContext&&'serviceWorker' in navigator
@@ -5734,7 +5732,7 @@ const Offline=(()=>{
  let runtimeSaved=false
  const sizeLabel=id=>((runtimeSaved&&modelSizes[id])||sizes[id])+' MB'
  const complete=state=>micPacks.filter(id=>state[id]===packs[id].length)
- const labels={zip:'Zipformer 30M',zip150:'Zipformer 150M',zip68:'Gipformer 68M',tiny:'Telegram TinyASR',print:'In sớ và tải PDF',preview:'Ảnh xem trước 750 mẫu',excel:'Xuất sổ Excel',ocr:'Đọc chữ in',hand:'Bộ đọc chữ viết tay'}
+ const labels={zip:'Zipformer 30M',zip150:'Zipformer 150M',zip68:'Gipformer 68M',print:'In sớ và tải PDF',preview:'Ảnh xem trước 750 mẫu',excel:'Xuất sổ Excel',ocr:'Đọc chữ in',hand:'Bộ đọc chữ viết tay'}
  const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e})
  window.addEventListener('appinstalled',()=>{offer=null;notify('Đã cài Kính Sớ.')})
@@ -5746,7 +5744,7 @@ const Offline=(()=>{
     if(data.progress){if($('ksDownload'))$('ksDownload').textContent='Đang xử lý '+data.progress;return}
     clearTimeout(timer);c.port1.close()
     if(data.more)return resolve(send(worker,op,pack))
-    if(data.state)runtimeSaved=complete(data.state).some(id=>id.startsWith('zip'))
+    if(data.state)runtimeSaved=complete(data.state).length>0
     if(data.error)reject(Error(data.error));else resolve(data)
    }
    worker.postMessage({op,pack},[c.port2])
@@ -5816,11 +5814,11 @@ const Offline=(()=>{
    '<p role="status" id="ksDownload">'+html(active?'Đang xử lý '+labels[active]+'…':message)+'</p>'+
    (ready?Object.entries(labels).map(([id,label])=>{
      const done=state[id]===packs[id].length
-     return (id==='zip'?'<h3>Mic ngoại tuyến</h3><small>Zipformer và Gipformer chỉ dùng phi thương mại và dùng chung thư viện khoảng 17 MB. TinyASR chạy độc lập. Tải ít nhất hai gói để so sánh cùng bản ghi.</small>':id==='print'?'<h3>Các gói khác</h3>':'')+
+     return (id==='zip'?'<h3>Mic ngoại tuyến</h3><small>Zipformer và Gipformer chỉ dùng phi thương mại và dùng chung thư viện khoảng 17 MB. Tải ít nhất hai gói để so sánh cùng bản ghi.</small>':id==='print'?'<h3>Các gói khác</h3>':'')+
       '<div class="ksLine ksSheet"><strong>'+label+'<br><small>'+sizeLabel(id)+' · '+(done?'Đã lưu':state[id]?'Đã lưu một phần':'Chưa lưu')+'</small></strong>'+
       (done?'':act('save',state[id]?'Tải tiếp':'Tải về',id))+(state[id]?act('delete','Gỡ gói',id):'')+'</div>'
    }).join(''):'')+
-   '<small>Chữ viết tay cần cả gói Đọc chữ in. In cá nhân cần gói In sớ và tải PDF. Làm việc nhóm cần mạng để mở sổ, duyệt, nhận và xuất lô. Gói mic tải từ website, Hugging Face và GitHub. Zipformer 30M và 150M của hynt dùng CC BY-NC-ND 4.0. Gipformer 1.5 của G-Group AI Lab dùng CC BY-NC 4.0. TinyASR của Telegram dùng Apache 2.0. Mic thường tùy trình duyệt. Gỡ gói không xóa hồ sơ. Hãy sao lưu sổ riêng vì trình duyệt có thể dọn bộ nhớ.</small>'
+   '<small>Chữ viết tay cần cả gói Đọc chữ in. In cá nhân cần gói In sớ và tải PDF. Làm việc nhóm cần mạng để mở sổ, duyệt, nhận và xuất lô. Gói mic tải từ website và Hugging Face. Zipformer 30M và 150M của hynt dùng CC BY-NC-ND 4.0. Gipformer 1.5 của G-Group AI Lab dùng CC BY-NC 4.0. Mic thường tùy trình duyệt. Gỡ gói không xóa hồ sơ. Hãy sao lưu sổ riêng vì trình duyệt có thể dọn bộ nhớ.</small>'
  }
  document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-off]')
