@@ -12,33 +12,40 @@ https://huggingface.co/csukuangfj2/sherpa-onnx-zipformer-vi-30M-int8-2026-02-09
 ZipFormer 150M by hynt, CC BY-NC-ND 4.0, noncommercial use only.
 https://huggingface.co/hynt/ZipFormer-150M-CR-CTC-RNNT-6000h
 https://creativecommons.org/licenses/by-nc-nd/4.0/
-The optional 150M and VietNote model weights are fetched separately and unmodified.
-VietNote 78M (offline/int8) licence: https://creativecommons.org/licenses/by-nc-sa/4.0/
-Upstream VietNote NOTICE follows.
 
-VietNote ASR
-Copyright 2026 Kaisye
+Gipformer 1.5 68M RNNT by G-Group AI Lab, CC BY-NC 4.0, noncommercial use only.
+https://huggingface.co/g-group-ai-lab/gipformer1.5-68M-rnnt
+https://creativecommons.org/licenses/by-nc/4.0/
 
-This product includes software and model weights developed by Kaisye
-(https://github.com/kaisye/vietnote-asr,
- https://huggingface.co/Kaisye/VietNote-Zipformer-78M-Streaming).
+TinyASR Vietnamese by Telegram Messenger, Apache License 2.0 (text below).
+https://huggingface.co/TelegramMessenger/TinyASR
+TinyASR WebAssembly and reference file API by Dmytro Karaush, Apache License 2.0.
+https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+Kính Sớ provides a single-language browser worker for local recordings.
+All optional weights and runtime binaries are fetched separately and unmodified.
 
-Licensing:
-- Source code: Apache License 2.0 (LICENSE). Under Section 4(d), any
-  redistribution of the code or of a derivative work must include a readable
-  copy of this NOTICE file.
-- Model weights: CC BY-NC-SA 4.0 (LICENSE-MODEL). Non-commercial use only;
-  fine-tuned, quantised, converted or merged weights must carry the same
-  licence and credit VietNote ASR. Some training data is licensed
-  CC BY-NC-SA 4.0. For commercial use, contact the author.
+Silero VAD, https://github.com/snakers4/silero-vad
+MIT License
 
-Third-party components:
-- Punctuation model fine-tuned from XLM-RoBERTa base (MIT License,
-  https://huggingface.co/FacebookAI/xlm-roberta-base).
-- Model architecture and training recipe from icefall (Apache-2.0,
-  https://github.com/k2-fsa/icefall).
-- Demo audio samples from FLEURS (CC BY 4.0,
-  https://huggingface.co/datasets/google/fleurs).
+Copyright (c) 2020-present Silero Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ;
 

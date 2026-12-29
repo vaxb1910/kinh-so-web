@@ -3,21 +3,22 @@
 importScripts('./sherpa-onnx-wasm-web.js','./sherpa-onnx-asr.js')
 let recognizer
 async function init(model){
- const folders={zip:'zip30',zip78:'zip78',zip150:'zip150'}
+ const folders={zip:'zip30',zip150:'zip150',zip68:'zip68'}
  if(!Object.hasOwn(folders,model))throw Error('Unknown model')
  const folder=folders[model]
- const module=await SherpaOnnx()
+ const runtime=SherpaOnnx()
  const files=['encoder.int8.onnx','decoder.onnx','joiner.int8.onnx','tokens.txt']
- for(const file of files){
+ const [module,...buffers]=await Promise.all([runtime,...files.map(async file=>{
   const res=await fetch('./'+folder+'/'+file,{mode:'same-origin'})
   if(!res.ok)throw Error('Missing '+file)
-  module.FS.writeFile('/'+file,new Uint8Array(await res.arrayBuffer()),{canOwn:true})
- }
+  return new Uint8Array(await res.arrayBuffer())
+ })])
+ files.forEach((f,i)=>module.FS.writeFile('/'+f,buffers[i],{canOwn:true}))
  recognizer=new OfflineRecognizer({
   featConfig:{sampleRate:16000,featureDim:80},
   modelConfig:{
    transducer:{encoder:'/encoder.int8.onnx',decoder:'/decoder.onnx',joiner:'/joiner.int8.onnx'},
-   tokens:'/tokens.txt',numThreads:1,provider:'cpu',debug:0
+   modelType:'transducer',tokens:'/tokens.txt',numThreads:1,provider:'cpu',debug:0
   },
   decodingMethod:'greedy_search'
  },module)
