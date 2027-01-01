@@ -3,7 +3,7 @@
 importScripts('./sherpa-onnx-wasm-web.js','./sherpa-onnx-asr.js')
 let recognizer
 async function init(model){
- const folders={zip:'zip30',zip150:'zip150',zip68:'zip68',gipBeam:'zip68'}
+ const folders={zip:'zip30',zip150:'zip150'}
  if(!Object.hasOwn(folders,model))throw Error('Unknown model')
  const folder=folders[model]
  const runtime=SherpaOnnx()
@@ -14,26 +14,14 @@ async function init(model){
   return new Uint8Array(await res.arrayBuffer())
  })])
  files.forEach((f,i)=>module.FS.writeFile('/'+f,buffers[i],{canOwn:true}))
- const beam=model==='gipBeam'
- if(beam){
-  importScripts('./gip-context.js')
-  module.FS.writeFile('/bpe.vocab',self.gipContext.vocab)
-  module.FS.writeFile('/hotwords.txt',self.gipContext.words)
-  self.gipContext=null
- }
  recognizer=new OfflineRecognizer({
   featConfig:{sampleRate:16000,featureDim:80},
   modelConfig:{
    transducer:{encoder:'/encoder.int8.onnx',decoder:'/decoder.onnx',joiner:'/joiner.int8.onnx'},
-   ...(beam?{modelingUnit:'bpe',bpeVocab:'/bpe.vocab'}:{}),
    modelType:'transducer',tokens:'/tokens.txt',numThreads:1,provider:'cpu',debug:0
   },
-  ...(beam?{
-   decodingMethod:'modified_beam_search',maxActivePaths:4,
-   hotwordsFile:'/hotwords.txt',hotwordsScore:1.2
-  }:{decodingMethod:'greedy_search'})
+  decodingMethod:'greedy_search'
  },module)
- if(beam)files.push('bpe.vocab','hotwords.txt')
  for(const file of files)module.FS.unlink('/'+file)
 }
 self.onmessage=async({data})=>{

@@ -1,27 +1,18 @@
 'use strict'
 // Recording stays local. Only the explicit browser mode can use browser speech services.
 window.KSMic=(()=>{
- const modes={browser:'Mic thường',zip:'Zipformer 30M',zip150:'Zipformer 150M',zip68:'Gipformer 68M',gipBeam:'Gipformer Beam'}
- // A mode selects a decoder. Both Gipformer decoders use the same cached pack.
- const packFor=key=>key==='gipBeam'?'zip68':key
- const readyMode=key=>readyPacks.has(packFor(key))
+ const modes={browser:'Mic thường',zip:'Zipformer 30M',zip150:'Zipformer 150M'}
  const readyPacks=new Set()
- let comparisonSet=null
- // Run only the requested subset, always starting with the selected mic.
+ const available=()=>Object.keys(modes).filter(k=>readyPacks.has(k))
  function comparison(){
-  if(!readyMode(mode))return []
-  const rest=available().filter(k=>k!==mode)
-  if(!comparisonSet&&mode==='gipBeam')return [mode,'zip68']
-  const others=rest.filter(k=>!comparisonSet||comparisonSet.has(k))
-  return [mode,...(others.length?others:rest)]
+  if(!readyPacks.has(mode))return []
+  return [mode,...available().filter(k=>k!==mode)]
  }
- const available=()=>Object.keys(modes).filter(k=>readyMode(k))
  let mode='browser',downloading='',chosen=false
  function controls(){
   return '<div class="micModes" role="group" aria-label="Chế độ micro">'+
    Object.entries(modes).map(([key,label])=>'<button type="button" data-act="micMode:'+key+'">'+label+'</button>').join('')+
-   '</div><div class="compareLine"><label class="micCompare" hidden><input type="checkbox" id="compareMics"><span></span></label>'+
-   '<button type="button" id="chooseMics" class="link" hidden>Chọn mic</button></div>'
+   '</div><label class="micCompare" hidden><input type="checkbox" id="compareMics"><span>So sánh cùng bản ghi</span></label>'
  }
  function sync(){
   if(!$('mic'))return
@@ -30,19 +21,15 @@ window.KSMic=(()=>{
    b.disabled=!!reco
    b.setAttribute('aria-pressed',String(key===mode))
    if(key==='browser')continue
-   const saved=readyMode(key)
-   b.title=modes[key]+(key==='gipBeam'?' 68M · Beam Search và từ điển ngữ cảnh':'')+(saved?' · Đã tải':' · Chọn để tải')
+   const saved=readyPacks.has(key)
+   b.title=modes[key]+(saved?' · Đã tải':' · Chọn để tải')
    b.setAttribute('aria-label',b.title)
    b.classList.toggle('micSaved',saved)
   }
-  const check=$('compareMics'),keys=comparison(),ready=readyMode(mode)
+  const check=$('compareMics'),keys=comparison(),ready=readyPacks.has(mode)
   check.parentElement.hidden=!ready||keys.length<2
   check.disabled=!!reco
   if(check.parentElement.hidden)check.checked=false
-  check.nextElementSibling.textContent=keys.length===2&&keys.every(k=>packFor(k)==='zip68')?
-   'So sánh 2 bản Gipformer':'So sánh cùng bản ghi ('+keys.length+')'
-  $('chooseMics').hidden=!ready||available().length<3
-  $('chooseMics').disabled=!!reco
   if(mode==='browser')return
   const r=reco
   $('mic').disabled=false
@@ -50,40 +37,18 @@ window.KSMic=(()=>{
   $('mic').querySelector('small').textContent=r?.starting?'Đang mở micro…':r?.stopping?r.status||'Đang nhận giọng…':r?
    'Đang ghi · '+Math.min(30,Math.floor((Date.now()-r.began)/1000))+' / 30 giây':
    downloading===mode?'Đang tải '+modes[mode]+'…':check.checked?'Một lần đọc · '+keys.length+' kết quả':
-   mode==='gipBeam'&&ready?'68M · Beam Search và từ điển':modes[mode]+(ready?' · Xử lý trên máy':' · '+window.KSOffline.micSize(packFor(mode)))
+   modes[mode]+(ready?' · Xử lý trên máy':' · '+window.KSOffline.micSize(mode))
  }
  document.addEventListener('change',e=>{if(e.target.id==='compareMics')sync()})
- document.addEventListener('click',e=>{
-  if(e.target.id!=='chooseMics'||reco||!readyMode(mode))return
-  const selected=comparison()
-  const items=available().map(k=>'<label class="micCompare"><input type="checkbox" value="'+k+'" '+
-   (selected.includes(k)?'checked ':'')+(k===mode?'disabled':'')+'>'+modes[k]+(k===mode?' · Chạy trước':'')+'</label>').join('')
-  modal('Chọn mic để so sánh','<p>Chọn ít nhất hai mic. Mic đang dùng sẽ nghe trước. Muốn đổi mic đầu tiên, hãy chọn lại ở màn hình nhập.</p><div id="micSet">'+items+'</div>',
-   back()+'<button type="button" class="btn primary" id="applyMicSet">So sánh</button>')
-  const root=$('micSet'),save=$('applyMicSet')
-  const selection=()=>Array.from(root.querySelectorAll('input:checked'),b=>b.value)
-  root.onchange=()=>{save.disabled=selection().length<2}
-  save.onclick=()=>{
-   if(reco||!$('compareMics'))return
-   const ids=selection()
-   if(ids.length<2)return
-   comparisonSet=new Set(ids)
-   $('compareMics').checked=true
-   $('modal').close()
-   sync()
-  }
- })
  const back=()=>btn('close','Quay lại','','btn pale')
  function packDialog(key){
   if(downloading)return modal('Đang tải '+modes[downloading],'<p id="ksDownload" role="status">Giữ trang mở trong khi tải gói mic.</p>',back())
-  const gip=packFor(key)==='zip68'
-  const author=gip?'G-Group AI Lab':'hynt',license=gip?'by-nc':'by-nc-nd'
-  const source=gip?'g-group-ai-lab/gipformer1.5-68M-rnnt':key==='zip150'?'hynt/ZipFormer-150M-CR-CTC-RNNT-6000h':'hynt/Zipformer-30M-RNNT-6000h'
-  const terms='chỉ dùng phi thương mại theo <a href="https://creativecommons.org/licenses/'+license+'/4.0/" target="_blank" rel="noopener noreferrer">CC '+license.toUpperCase()+' 4.0</a>'
-  modal('Tải '+modes[key]+'?', '<p>Nhận giọng tiếng Việt trên máy, kể cả khi mất mạng. Âm thanh không được gửi đi.</p><p>Tải một lần khoảng <b>'+window.KSOffline.micSize(packFor(key))+'</b> qua Wi-Fi.</p>'+
-   '<p class="aiTip">Mô hình của <a href="https://huggingface.co/'+source+'" target="_blank" rel="noopener noreferrer">'+author+'</a> · '+terms+'.</p>'+
+  const source=key==='zip150'?'hynt/ZipFormer-150M-CR-CTC-RNNT-6000h':'hynt/Zipformer-30M-RNNT-6000h'
+  const terms='chỉ dùng phi thương mại theo <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-ND 4.0</a>'
+  modal('Tải '+modes[key]+'?', '<p>Nhận giọng tiếng Việt trên máy, kể cả khi mất mạng. Âm thanh không được gửi đi.</p><p>Tải một lần khoảng <b>'+window.KSOffline.micSize(key)+'</b> qua Wi-Fi.</p>'+
+   '<p class="aiTip">Mô hình của <a href="https://huggingface.co/'+source+'" target="_blank" rel="noopener noreferrer">hynt</a> · '+terms+'.</p>'+
    (key==='zip150'?'<p>Gói 150M cần nhiều bộ nhớ. Hãy lưu hồ sơ trước khi thử trên điện thoại.</p>':'')+
-   (gip?'<p>Một lần tải dùng cho cả Gipformer 68M và Gipformer Beam. Bản Beam cân nhắc nhiều cách nghe, ưu tiên họ tên, địa chỉ, năm sinh và từ dùng khi viết sớ.</p>':'<p>Tải thêm một gói để so sánh cùng bản ghi.</p>'),
+   '<p>Tải cả hai gói để so sánh cùng bản ghi.</p>',
    back()+btn('downloadVoice','Tải gói mic','Download','btn primary'))
  }
  function activate(key){
@@ -91,7 +56,7 @@ window.KSMic=(()=>{
   mode=key;volumeUI()
  }
  function installed(ids,explicit){
-  ids.forEach(id=>readyPacks.add(packFor(id)))
+  ids.forEach(id=>readyPacks.add(id))
   const key=explicit||available()[0]
   if(key&&!reco&&(explicit||!chosen)&&navigator.mediaDevices?.getUserMedia&&window.AudioWorkletNode)activate(key)
   else sync()
@@ -102,11 +67,10 @@ window.KSMic=(()=>{
   downloading=key;sync();packDialog(key)
   const progress=$('ksDownload')
   try{
-   if(!await window.KSOffline.voicePack('save',packFor(key)))throw Error()
+   if(!await window.KSOffline.voicePack('save',key))throw Error()
    if(progress.isConnected&&$('modal').open)$('modal').close()
    installed([key],mode===key?key:null)
-   notify(packFor(key)==='zip68'?'Đã tải cả hai chế độ Gipformer. Bật “So sánh 2 bản Gipformer” trên mic Beam để thử.':
-    'Đã tải '+modes[key]+'. '+(available().length>=2?'Bật “So sánh cùng bản ghi” để thử các gói đã tải.':'Bạn có thể đọc khi mất mạng.'))
+   notify('Đã tải '+modes[key]+'. '+(available().length>=2?'Bật “So sánh cùng bản ghi” để thử các gói đã tải.':'Bạn có thể đọc khi mất mạng.'))
   }catch{
    if(progress.isConnected&&$('modal').open&&mode===key)modal('Chưa tải xong gói mic','<p>Kiểm tra dung lượng và kết nối rồi tải tiếp. Bạn vẫn dùng được mic thường.</p>',back()+btn('downloadVoice','Tải tiếp','','btn primary'))
    else notify('Chưa tải xong '+modes[key]+'. Hãy kiểm tra dung lượng và mạng.')
@@ -114,13 +78,13 @@ window.KSMic=(()=>{
  }
  async function select(key){
   if(reco||!Object.hasOwn(modes,key))return
-  if(downloading&&key!=='browser'&&key!==downloading&&!readyMode(key))return notify('Đang tải '+modes[downloading]+'. Hãy chờ tải xong.')
+  if(downloading&&key!=='browser'&&key!==downloading&&!readyPacks.has(key))return notify('Đang tải '+modes[downloading]+'. Hãy chờ tải xong.')
   chosen=true;activate(key)
   if(key==='browser'||downloading)return
-  const saved=await window.KSOffline.voicePack('status',packFor(key)).catch(()=>false)
+  const saved=await window.KSOffline.voicePack('status',key).catch(()=>false)
   if(downloading)return
-  if(saved)readyPacks.add(packFor(key))
-  else readyPacks.delete(packFor(key))
+  if(saved)readyPacks.add(key)
+  else readyPacks.delete(key)
   sync()
   if(mode!==key||reco||view!=='entry'||$('modal').open)return
   if(!saved)return packDialog(key)
@@ -187,8 +151,8 @@ window.KSMic=(()=>{
    })
    if(text!==false)return text
   }
-  window.KSOffline.voicePack('status',packFor(key)).then(present=>{
-   if(!present){readyPacks.delete(packFor(key));sync()}
+  window.KSOffline.voicePack('status',key).then(present=>{
+   if(!present){readyPacks.delete(key);sync()}
   }).catch(()=>{})
   throw Error('Máy chưa chạy được '+modes[key]+'. Hãy kiểm tra gói mic, đóng bớt thẻ hoặc thử mic thường.')
  }
@@ -197,7 +161,7 @@ window.KSMic=(()=>{
   if(dialog.open)throw Error('Hãy đóng hộp thoại rồi thử so sánh lại.')
   const cards=keys.map((key,i)=>'<section class="micResult"><div><strong>'+modes[key]+'</strong><small></small></div>'+
    '<p role="status">Chờ đến lượt</p><button type="button" class="btn pale" hidden data-use-mic="'+i+'">Dùng bản này</button></section>').join('')
-  modal('So sánh '+keys.length+' chế độ mic','<p class="aiTip">Các chế độ dùng cùng một bản ghi. Chọn sớm sẽ dừng các lượt còn lại.</p>'+
+  modal('So sánh hai bản Zipformer','<p class="aiTip">Cả hai bản dùng cùng một đoạn thu. Chọn sớm sẽ dừng bản còn lại.</p>'+
    '<label class="micCompare"><input id="micOriginal" type="checkbox">Xem câu gốc trước khi chuẩn hóa</label>'+cards,
    '<button type="button" id="skipMic" class="btn pale">Bỏ qua lượt này</button>'+btn('close','Đóng','','btn pale'))
   const rows=dialog.querySelectorAll('.micResult'),skip=$('skipMic')
@@ -258,11 +222,11 @@ window.KSMic=(()=>{
  async function start(){
   const key=mode
   if(key==='browser'||reco)return
-  if(!readyMode(key)){
-   const saved=await window.KSOffline.voicePack('status',packFor(key)).catch(()=>false)
+  if(!readyPacks.has(key)){
+   const saved=await window.KSOffline.voicePack('status',key).catch(()=>false)
    if(mode!==key||view!=='entry'||reco)return
    if(!saved)return packDialog(key)
-   readyPacks.add(packFor(key))
+   readyPacks.add(key)
   }
   if(!navigator.mediaDevices?.getUserMedia||!window.AudioWorkletNode)return keyboardHelp('Thiết bị này chưa hỗ trợ ghi âm cho mic ngoại tuyến.')
   const before=raw,r={pcm:true,starting:true,compare:$('compareMics').checked&&comparison().length>=2?comparison():null}
@@ -364,9 +328,8 @@ window.KSMic=(()=>{
  window.addEventListener('pagehide',()=>{if(reco?.pcm)stopVoice();release()})
  function removed(key){
   readyPacks.delete(key)
-  comparisonSet=null
-  if(reco?.pcm&&(packFor(mode)===key||reco.compare?.some(k=>packFor(k)===key)))stopVoice()
-  if(packFor(mode)===key)activate(available()[0]||'browser')
+  if(reco?.pcm&&(mode===key||reco.compare?.includes(key)))stopVoice()
+  if(mode===key)activate(available()[0]||'browser')
   else sync()
  }
  return {controls,sync,select,install,start,installed,release,removed,get mode(){return mode}}
@@ -4437,7 +4400,7 @@ function showGallery(res){
  const libraries=new Map()
  function showImage(img){
   const id=img.dataset.thumb,k=id.split('-')[0]
-  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.10.0').catch(e=>{notify(e.message);libraries.delete(k)}))
+  if(!libraries.has(k))libraries.set(k,script('xem.js?v=2.10.1').catch(e=>{notify(e.message);libraries.delete(k)}))
   libraries.get(k).then(()=>{
    const png=window['preview'+k]?.[id]?.[0]
    if(png&&img.isConnected&&img.dataset.visible&&!img.hasAttribute('src'))loadPreview(img,png)
@@ -4536,7 +4499,7 @@ function loadPreview(img,png){
 }
 async function preview(n){
  let v=forms.find(a=>a.n===n)
- await script('xem.js?v=2.10.0')
+ await script('xem.js?v=2.10.1')
  const picked=db.filter(x=>marked.has(x.id))
  if(picked.length>10){basket.add(n);jobs=[];listResults();buildJobs();return}
  modal(v.t,'<div class="row"><strong>'+books[v.k]+' / '+html(v.s)+'</strong><span>'+v.paper+' / 1 trang</span></div><p>Đây là ảnh mẫu. Chọn <b>Xem sớ và in</b> để xem nội dung của gia đình và tải PDF.</p><div class="preview">'+window['preview'+v.k][v.n].map((png,i)=>'<img alt="Trang '+(i+1)+'">').join('')+'</div>'+
@@ -4841,10 +4804,10 @@ function photoReader(){
    const mode=$('photoMode').value,hand=mode==='hand'||mode==='handList'
    const lines=photoLines(original,crop,mode==='handList'?'auto':mode)
    if(hand&&lines.length>10)throw Error('Hãy khoanh tối đa 10 dòng viết tay mỗi lượt.')
-   if(!window.ksWorkerCode)await script('libs.js?v=2.10.0')
+   if(!window.ksWorkerCode)await script('libs.js?v=2.10.1')
    if(hand&&alive()&&serial===token){
     status.textContent='Đang nạp VietOCR cho chữ viết tay. Lần đầu có thể mất vài phút…'
-    await Promise.all([script('encoder.js?v=2.10.0'),script('decoder.js?v=2.10.0')])
+    await Promise.all([script('encoder.js?v=2.10.1'),script('decoder.js?v=2.10.1')])
    }
    if(!alive()||serial!==token)return
    url=URL.createObjectURL(new Blob([window.ksWorkerCode],{type:'text/javascript'}))
@@ -5087,8 +5050,8 @@ function guide(){
   ['Nhập nhiều hộ hoặc nhiều mẫu','Mỗi hộ cách nhau một dòng trống hoặc nói “hộ tiếp theo”. Tối đa 10 hộ mỗi lượt nhập. Trong Sổ gia đình, đánh dấu các hộ, bấm Chọn mẫu sớ, tích các mẫu rồi bấm Lập lô. Soát từng lô theo khổ giấy.'],
   ['Khi web hỏi “Có phải ý bạn là…?”','Ví dụ, “sinh năm 06” cần xác nhận năm đầy đủ. Chọn một phương án cho từng đoạn, rồi bấm <b>Xác nhận và tách</b>. Nếu đều sai, chọn <b>Tự sửa đoạn này</b>. Nút Tách thông tin phân tích văn bản trên thiết bị.'],
   ['Gợi ý AI có gửi dữ liệu đi không?','Chỉ khi bạn bấm <b>Gửi cho AI</b>, đoạn chữ đã xem trước mới được gửi tới Cloudflare Workers AI. Bạn có thể bôi đen một đoạn để gửi riêng. So sánh, sửa lại rồi chọn <b>Dùng và tách</b> hoặc <b>Giữ bản gốc</b>. AI cần mạng và có giới hạn lượt dùng trên website.'],
-  ['Chọn micro trên website','<b>Mic thường</b> có thể gửi âm thanh qua mạng. Để nhận giọng ngay trên máy, chọn <b>Zipformer 30M</b> hoặc <b>Zipformer 150M</b> và tải qua Wi-Fi. Tải <b>Gipformer 68M</b> một lần để dùng cả bản gốc và bản <b>Gipformer Beam</b>. Bản Beam ưu tiên họ tên, năm sinh và địa chỉ. Chọn <b>Gipformer Beam</b>, bật <b>So sánh 2 bản Gipformer</b> và đọc một lần để đối chiếu. 30M được ưu tiên khi đã cài. Zipformer và Gipformer chỉ dùng phi thương mại.'],
-  ['So sánh giọng đọc','Tải ít nhất hai gói. Chọn mic chạy trước, bật <b>So sánh cùng bản ghi</b>. Nếu đã cài ba gói trở lên, dùng <b>Chọn mic</b> để bỏ bớt những gói không muốn thử. Nhấn mic, đọc tối đa 30 giây rồi dừng. Máy sẽ chạy lần lượt. Bấm <b>Dùng bản này</b> để thêm kết quả vào ô Nội dung. Đóng bảng để giữ nguyên nội dung cũ.'],
+  ['Chọn micro trên website','<b>Mic thường</b> có thể gửi âm thanh qua mạng. Để nhận giọng ngay trên máy, chọn <b>Zipformer 30M</b> hoặc <b>Zipformer 150M</b> và tải gói qua Wi-Fi. Ứng dụng ưu tiên 30M khi đã cài. Hai gói chỉ dùng phi thương mại.'],
+  ['So sánh giọng đọc','Tải cả 30M và 150M, chọn bản muốn chạy trước, rồi bật <b>So sánh cùng bản ghi</b>. Nhấn mic, đọc tối đa 30 giây rồi dừng. Hai bản sẽ lần lượt xử lý cùng một đoạn thu. Soát lại tên, năm sinh và địa chỉ. Chọn <b>Dùng bản này</b> để thêm kết quả, hoặc đóng bảng để giữ nội dung cũ.'],
   ['Đọc từ ảnh và giọng nói','Chọn ảnh, khoanh vùng rồi bấm Đọc vùng đã chọn. Soát tên, dấu và năm sinh trước khi bấm Thêm vào nội dung. Chỉ chọn Mỗi dòng là một hộ riêng nếu các dòng thuộc các hộ khác nhau. Có thể nói “dấu phẩy” hoặc “xuống dòng”. Giọng nói có thể dùng mạng của nhà cung cấp trình duyệt.'],
   ['Ngày lễ, gia tiên và Excel','Trong Thông tin cúng, chọn ngày dương để đổi sang âm lịch hoặc điền ngày âm và kiểm tra tháng nhuận. Ví dụ “Gia tiên ông Nguyễn Văn An, mất ngày 12/3/1990”. Để tải Excel, bấm vào ảnh mẫu rồi chọn Tải sổ Excel. Excel dùng từ điển riêng.'],
   ['Dùng chung với nhóm','Lưu hộ cá nhân trước. Vào Nhóm để tạo sổ hoặc tham gia bằng mã mời. Chủ sổ tạo đợt lễ. Người nhập chọn hộ gửi soát, người soát duyệt, bàn in nhận lô. Chỉ xác nhận đã in hoặc đã giao khi đã kiểm tra thực tế. Giữ kín mã cá nhân.'],
@@ -5641,10 +5604,8 @@ function templateTools(){
 render()
 if(location.hash==='#dien-thoai'&&window.LAN)phone()
 
-
-
 ;(()=>{
-const micPacks=["zip","zip150","zip68"],version="2.10.0",packs={"zip":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip30/decoder.onnx","zip30/encoder.int8.onnx","zip30/joiner.int8.onnx","zip30/tokens.txt"],"zip150":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip150/decoder.onnx","zip150/encoder.int8.onnx","zip150/joiner.int8.onnx","zip150/tokens.txt"],"zip68":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip68/decoder.onnx","zip68/encoder.int8.onnx","zip68/joiner.int8.onnx","zip68/tokens.txt"],"core":["zip-worker.js","gip-context.js","mic-pcm.js","index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
+const micPacks=["zip","zip150"],version="2.10.1",packs={"zip":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip30/decoder.onnx","zip30/encoder.int8.onnx","zip30/joiner.int8.onnx","zip30/tokens.txt"],"zip150":["sherpa-onnx-wasm-web.js","sherpa-onnx-wasm-web.wasm","sherpa-onnx-asr.js","zip150/decoder.onnx","zip150/encoder.int8.onnx","zip150/joiner.int8.onnx","zip150/tokens.txt"],"core":["zip-worker.js","mic-pcm.js","index.html","manifest.webmanifest","app-192.png","app-512.png","kinh-so.css","kinh-so.js","danh-muc.js"],"print":["so-khai.woff2","so-nom.woff2","model-Qu.js","model-Nh.js","model-So.js"],"preview":["xem.js"],"excel":["mau-Qu.js","mau-Nh.js","mau-So.js"],"ocr":["libs.js"],"hand":["encoder.js","decoder.js"]};
 // Shared by the installed web app and the separate update page.
 const UpdateSafety=(()=>{
  const key='kinhso.export.v1'
@@ -5731,7 +5692,7 @@ const UpdateSafety=(()=>{
  return {show,markBackup}
 })()
 
-;const sizes={"zip":51,"zip150":174,"zip68":90,"print":16,"preview":16,"excel":35,"ocr":14,"hand":103},modelSizes={"zip":34,"zip150":158,"zip68":74};
+;const sizes={"zip":51,"zip150":174,"print":16,"preview":16,"excel":35,"ocr":14,"hand":103},modelSizes={"zip":34,"zip150":158};
 // Included only in the HTTPS and localhost web build.
 const Offline=(()=>{
  const supported=window.isSecureContext&&'serviceWorker' in navigator
@@ -5739,7 +5700,7 @@ const Offline=(()=>{
  let runtimeSaved=false
  const sizeLabel=id=>((runtimeSaved&&modelSizes[id])||sizes[id])+' MB'
  const complete=state=>micPacks.filter(id=>state[id]===packs[id].length)
- const labels={zip:'Zipformer 30M',zip150:'Zipformer 150M',zip68:'Gipformer 68M và Beam',print:'In sớ và tải PDF',preview:'Ảnh xem trước 750 mẫu',excel:'Xuất sổ Excel',ocr:'Đọc chữ in',hand:'Bộ đọc chữ viết tay'}
+ const labels={zip:'Zipformer 30M',zip150:'Zipformer 150M',print:'In sớ và tải PDF',preview:'Ảnh xem trước 750 mẫu',excel:'Xuất sổ Excel',ocr:'Đọc chữ in',hand:'Bộ đọc chữ viết tay'}
  const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e})
  window.addEventListener('appinstalled',()=>{offer=null;notify('Đã cài Kính Sớ.')})
@@ -5821,11 +5782,11 @@ const Offline=(()=>{
    '<p role="status" id="ksDownload">'+html(active?'Đang xử lý '+labels[active]+'…':message)+'</p>'+
    (ready?Object.entries(labels).map(([id,label])=>{
      const done=state[id]===packs[id].length
-     return (id==='zip'?'<h3>Mic ngoại tuyến</h3><small>Zipformer và Gipformer chỉ dùng phi thương mại và dùng chung thư viện khoảng 17 MB. Gipformer 68M và Beam dùng chung một gói. Gỡ gói này sẽ gỡ cả hai chế độ.</small>':id==='print'?'<h3>Các gói khác</h3>':'')+
+     return (id==='zip'?'<h3>Mic ngoại tuyến</h3><small>Hai gói Zipformer chỉ dùng phi thương mại và dùng chung thư viện khoảng 17 MB. Tải cả hai nếu muốn so sánh trên cùng bản ghi.</small>':id==='print'?'<h3>Các gói khác</h3>':'')+
       '<div class="ksLine ksSheet"><strong>'+label+'<br><small>'+sizeLabel(id)+' · '+(done?'Đã lưu':state[id]?'Đã lưu một phần':'Chưa lưu')+'</small></strong>'+
       (done?'':act('save',state[id]?'Tải tiếp':'Tải về',id))+(state[id]?act('delete','Gỡ gói',id):'')+'</div>'
    }).join(''):'')+
-   '<small>Chữ viết tay cần cả gói Đọc chữ in. In cá nhân cần gói In sớ và tải PDF. Làm việc nhóm cần mạng để mở sổ, duyệt, nhận và xuất lô. Gói mic tải từ website và Hugging Face. Zipformer 30M và 150M của hynt dùng CC BY-NC-ND 4.0. Gipformer 1.5 của G-Group AI Lab dùng CC BY-NC 4.0. Mic thường tùy trình duyệt. Gỡ gói không xóa hồ sơ. Hãy sao lưu sổ riêng vì trình duyệt có thể dọn bộ nhớ.</small>'
+   '<small>Chữ viết tay cần cả gói Đọc chữ in. In cá nhân cần gói In sớ và tải PDF. Làm việc nhóm cần mạng để mở sổ, duyệt, nhận và xuất lô. Gói mic tải từ website và Hugging Face. Zipformer 30M và 150M của hynt dùng CC BY-NC-ND 4.0. Mic thường tùy trình duyệt. Gỡ gói không xóa hồ sơ. Hãy sao lưu sổ riêng vì trình duyệt có thể dọn bộ nhớ.</small>'
  }
  document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-off]')

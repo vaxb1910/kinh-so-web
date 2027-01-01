@@ -13,16 +13,7 @@ ZipFormer 150M by hynt, CC BY-NC-ND 4.0, noncommercial use only.
 https://huggingface.co/hynt/ZipFormer-150M-CR-CTC-RNNT-6000h
 https://creativecommons.org/licenses/by-nc-nd/4.0/
 
-Gipformer 1.5 68M RNNT by G-Group AI Lab, CC BY-NC 4.0, noncommercial use only.
-https://huggingface.co/g-group-ai-lab/gipformer1.5-68M-rnnt
-https://creativecommons.org/licenses/by-nc/4.0/
-
 All optional model weights are fetched separately and unmodified.
-gipformer-1.5.vocab is a text conversion of G-Group AI Lab's SentencePiece
-vocabulary for context tokenization, under the same CC BY-NC 4.0 license.
-https://huggingface.co/g-group-ai-lab/gipformer1.5-68M-rnnt/blob/c9afce3d7b1920daf60b32685e7aa3dca2c6fe52/bpe.model
-Source SHA-256 289dbb44527c13c419ae3a4d8ce6a349f01a97f8777e69934a77e3692d2f10db
-Only token strings and scores (six significant digits) are retained.
 
 ONNX Runtime, https://github.com/microsoft/onnxruntime
 MIT License
